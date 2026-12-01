@@ -7,6 +7,11 @@
 // It shells out to profile\launch-wave64.ps1 rather than reimplementing it.
 // The script stays the single source of truth for every setting; this window
 // shows state and runs it.
+//
+// The layout follows the console-dashboard idiom: the tiles are the
+// navigation, one large tile carries the primary action, selection is a ring
+// that moves with focus, and the figures sit in a strip rather than competing
+// with the actions.
 
 using System;
 using System.Collections.Generic;
@@ -15,7 +20,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Management;
-using System.Runtime.InteropServices;
+using System.Media;
 using System.Text;
 using System.Windows.Forms;
 
@@ -23,35 +28,162 @@ namespace Wave64
 {
     static class Palette
     {
-        public static readonly Color Ground  = ColorTranslator.FromHtml("#0E0E0E");
-        public static readonly Color Tile    = ColorTranslator.FromHtml("#171717");
-        public static readonly Color TileHot = ColorTranslator.FromHtml("#1F1F1F");
-        public static readonly Color Rule    = ColorTranslator.FromHtml("#2A2A2A");
-        public static readonly Color Ink     = ColorTranslator.FromHtml("#F2F2F2");
-        public static readonly Color Dim     = ColorTranslator.FromHtml("#8D8D8D");
-        public static readonly Color Faint   = ColorTranslator.FromHtml("#5E5E5E");
+        public static readonly Color Ground  = ColorTranslator.FromHtml("#0D0D0D");
+        public static readonly Color Strip   = ColorTranslator.FromHtml("#141414");
+        public static readonly Color Tile    = ColorTranslator.FromHtml("#1C1C1C");
+        public static readonly Color TileHot = ColorTranslator.FromHtml("#272727");
+        public static readonly Color Rule    = ColorTranslator.FromHtml("#2E2E2E");
+        public static readonly Color Ink     = ColorTranslator.FromHtml("#F4F4F4");
+        public static readonly Color Dim     = ColorTranslator.FromHtml("#9A9A9A");
+        public static readonly Color Faint   = ColorTranslator.FromHtml("#616161");
         public static readonly Color Amd     = ColorTranslator.FromHtml("#ED1C24");
         public static readonly Color AmdDeep = ColorTranslator.FromHtml("#7A0D12");
         public static readonly Color Ok      = ColorTranslator.FromHtml("#4EC16F");
         public static readonly Color Warn    = ColorTranslator.FromHtml("#E8A33D");
     }
 
+    static class Draw
+    {
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var p = new GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0 || r.Width <= d || r.Height <= d) { p.AddRectangle(r); return p; }
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        // The mark: a ring crossed by two half-waves in opposite phase.
+        public static void Mark(Graphics g, float cx, float cy, float r, float stroke, float reach)
+        {
+            using (var pen = new Pen(Palette.Amd, stroke))
+                g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
+            using (var pen = new Pen(Palette.Amd, stroke * 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawBeziers(pen, Half(cx, cy, r, -1, reach));
+            using (var pen = new Pen(Palette.AmdDeep, stroke * 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawBeziers(pen, Half(cx, cy, r, 1, reach));
+        }
+
+        public static PointF[] Half(float cx, float cy, float r, int dir, float reach)
+        {
+            float amp = r * 0.62f * dir, x0 = cx - reach, x1 = cx, x2 = cx + reach;
+            return new[]
+            {
+                new PointF(x0, cy),
+                new PointF(x0 + (x1 - x0) * 0.33f, cy - amp),
+                new PointF(x0 + (x1 - x0) * 0.67f, cy - amp),
+                new PointF(x1, cy),
+                new PointF(x1 + (x2 - x1) * 0.33f, cy + amp),
+                new PointF(x1 + (x2 - x1) * 0.67f, cy + amp),
+                new PointF(x2, cy),
+            };
+        }
+    }
+
+    // A short boot sound, synthesised rather than shipped: no binary asset in
+    // the repository, and the code says exactly what it plays. A low sweep
+    // under two rising notes, about 1.2 s, 44.1 kHz 16-bit mono.
+    static class BootSound
+    {
+        public static void Play()
+        {
+            try
+            {
+                using (var ms = new MemoryStream(Render()))
+                using (var p = new SoundPlayer(ms))
+                    p.Play();                       // asynchronous; never blocks the boot screen
+            }
+            catch { }                               // no audio device, or audio is off: not an error
+        }
+
+        static byte[] Render()
+        {
+            const int rate = 44100;
+            const double seconds = 1.25;
+            int n = (int)(rate * seconds);
+            var pcm = new short[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / (double)rate;
+                double v = 0;
+
+                // A sweep from 55 to 110 Hz under everything, fading in and out.
+                double sweep = 55 + 55 * Math.Min(1.0, t / 0.9);
+                v += 0.22 * Math.Sin(2 * Math.PI * sweep * t) * Env(t, 0.00, 0.25, 1.25);
+
+                // Two notes a fifth apart, the second entering late.
+                v += 0.30 * Math.Sin(2 * Math.PI * 329.63 * t) * Env(t, 0.10, 0.06, 0.85);  // E4
+                v += 0.26 * Math.Sin(2 * Math.PI * 493.88 * t) * Env(t, 0.38, 0.05, 0.80);  // B4
+
+                // A quiet octave above, for air.
+                v += 0.10 * Math.Sin(2 * Math.PI * 987.77 * t) * Env(t, 0.42, 0.04, 0.55);
+
+                if (v > 1) v = 1; else if (v < -1) v = -1;
+                pcm[i] = (short)(v * short.MaxValue * 0.80);
+            }
+
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                int bytes = n * 2;
+                w.Write(Encoding.ASCII.GetBytes("RIFF"));
+                w.Write(36 + bytes);
+                w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                w.Write(16);                 // PCM header size
+                w.Write((short)1);           // PCM
+                w.Write((short)1);           // mono
+                w.Write(rate);
+                w.Write(rate * 2);           // byte rate
+                w.Write((short)2);           // block align
+                w.Write((short)16);          // bits
+                w.Write(Encoding.ASCII.GetBytes("data"));
+                w.Write(bytes);
+                foreach (var s in pcm) w.Write(s);
+                w.Flush();
+                return ms.ToArray();
+            }
+        }
+
+        // Attack then exponential decay, zero before `start`.
+        static double Env(double t, double start, double attack, double length)
+        {
+            double u = t - start;
+            if (u < 0 || u > length) return 0;
+            double a = attack <= 0 ? 1 : Math.Min(1, u / attack);
+            return a * Math.Exp(-3.2 * u / length);
+        }
+    }
+
     // Where everything lives, resolved once. Nothing is hardcoded to one PC.
     class Paths
     {
-        public string ExeDir;      // folder holding wave64.exe
-        public string Profile;     // profile\launch-wave64.ps1
-        public string PageFile;    // profile\configure-pagefile.ps1
-        public string Cache;       // runtime cache
-        public string Logs;        // profile\logs
-        public string Runtime;     // ScarlettPort checkout, or null
+        public string ExeDir, Profile, PageFile, Cache, Logs, Runtime, Game;
+
+        public const string TitleExe = "game_scarlett_master.exe";
+
+        public static bool HasTitle(string dir)
+        {
+            try { return !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, TitleExe)); }
+            catch { return false; }
+        }
+
+        static bool HasRuntime(string dir)
+        {
+            try { return File.Exists(Path.Combine(dir, @"engine\target\release\scarlett.exe")); }
+            catch { return false; }
+        }
 
         public static Paths Resolve()
         {
             var l = new Paths();
             l.ExeDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            // The exe may sit at the repo root or inside launcher\.
-            foreach (var root in new[] { l.ExeDir, Directory.GetParent(l.ExeDir) == null ? null : Directory.GetParent(l.ExeDir).FullName })
+            foreach (var root in new[] { l.ExeDir,
+                                         Directory.GetParent(l.ExeDir) == null ? null : Directory.GetParent(l.ExeDir).FullName })
             {
                 if (root == null) continue;
                 var p = Path.Combine(root, "profile", "launch-wave64.ps1");
@@ -71,16 +203,94 @@ namespace Wave64
             if (l.Runtime == null && l.Profile != null)
             {
                 var repo = Directory.GetParent(Path.GetDirectoryName(l.Profile)).FullName;
-                foreach (var c in new[] { repo, Path.Combine(Directory.GetParent(repo).FullName, "ScarlettPort") })
-                    if (HasRuntime(c)) { l.Runtime = c; break; }
+                var up = Directory.GetParent(repo);
+                foreach (var c in new[] { repo, up == null ? null : Path.Combine(up.FullName, "ScarlettPort") })
+                    if (c != null && HasRuntime(c)) { l.Runtime = c; break; }
+            }
+
+            // The copy: the folder the person picked wins, then the environment,
+            // then game_dir in the runtime's scarlett.toml, then a folder beside
+            // the runtime. Same order as the profile script, so the window and
+            // the script never disagree about which copy is in use.
+            var saved = Settings.GameDir;
+            if (HasTitle(saved)) l.Game = saved;
+            if (l.Game == null)
+            {
+                var ge = Environment.GetEnvironmentVariable("SCARLETT_GAME_DIR");
+                if (HasTitle(ge)) l.Game = ge;
+            }
+            if (l.Game == null && l.Runtime != null)
+            {
+                try
+                {
+                    var toml = Path.Combine(l.Runtime, @"engine\scarlett.toml");
+                    if (File.Exists(toml))
+                        foreach (var line in File.ReadAllLines(toml))
+                        {
+                            var m = System.Text.RegularExpressions.Regex.Match(
+                                line, @"^\s*game_dir\s*=\s*['""](.+)['""]");
+                            if (m.Success && HasTitle(m.Groups[1].Value)) { l.Game = m.Groups[1].Value; break; }
+                        }
+                }
+                catch { }
+            }
+            if (l.Game == null && l.Runtime != null)
+            {
+                try
+                {
+                    var up = Directory.GetParent(l.Runtime);
+                    if (up != null)
+                        foreach (var d in Directory.GetDirectories(up.FullName))
+                            if (HasTitle(d)) { l.Game = d; break; }
+                }
+                catch { }
             }
             return l;
         }
+    }
 
-        static bool HasRuntime(string dir)
+    // The folder the person picked, kept per user. Nothing else is stored.
+    static class Settings
+    {
+        const string Key = @"Software\wave64";
+
+        public static string GameDir
         {
-            try { return File.Exists(Path.Combine(dir, @"engine\target\release\scarlett.exe")); }
-            catch { return false; }
+            get
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key))
+                        return k == null ? null : k.GetValue("GameDir") as string;
+                }
+                catch { return null; }
+            }
+            set
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key))
+                        if (k != null)
+                        {
+                            if (string.IsNullOrEmpty(value)) k.DeleteValue("GameDir", false);
+                            else k.SetValue("GameDir", value);
+                        }
+                }
+                catch { }
+            }
+        }
+
+        public static bool Sound
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key))
+                        return k == null || !"0".Equals(k.GetValue("BootSound") as string);
+                }
+                catch { return true; }
+            }
         }
     }
 
@@ -91,8 +301,7 @@ namespace Wave64
         public int PipelinesBuilt, PipelinesRefused;
         public bool RuntimeFound, ProfileFound;
 
-        // Upstream asks for RAM plus page file to reach 52 GB. The peak measured
-        // on the reference machine was 40,750 MB with a 4,096 MB compile floor.
+        // Upstream asks for RAM plus page file to reach 52 GB.
         public const long CommitWanted = 52L * 1024;
 
         public static Status Read(Paths l)
@@ -149,8 +358,7 @@ namespace Wave64
                                     if (k == null) continue;
                                     var v = k.GetValue("HardwareInformation.qwMemorySize");
                                     if (v == null) continue;
-                                    long bytes = Convert.ToInt64(v);
-                                    long mb = bytes / (1024 * 1024);
+                                    long mb = Convert.ToInt64(v) / (1024 * 1024);
                                     if (mb > best) best = mb;
                                 }
                             }
@@ -176,139 +384,230 @@ namespace Wave64
         }
     }
 
-    // A flat tile: label, big value, one line underneath, optional meter.
-    class Tile : Control
+    // A dashboard tile. It is the navigation: activating it does the thing.
+    // Selection is a ring that follows focus, and the tile lifts slightly,
+    // which is what makes a grid of these read as a console dashboard rather
+    // than a row of buttons.
+    class XTile : Control
     {
-        public string Label = "", Value = "", Note = "";
-        public Color ValueColor = Palette.Ink;
-        public double Meter = -1;            // 0..1, or below 0 for none
+        public string Title = "", Sub = "", Figure = "";
+        public Color FigureColor = Palette.Ink;
+        public bool Hero;
+        public double Meter = -1;
         public Color MeterColor = Palette.Amd;
-
-        public Tile()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Palette.Tile;
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            using (var b = new SolidBrush(Palette.Tile))
-            using (var path = Round(new Rectangle(0, 0, Width - 1, Height - 1), 10))
-                g.FillPath(b, path);
-
-            using (var f = new Font("Segoe UI", 7.5f, FontStyle.Bold))
-            using (var b = new SolidBrush(Palette.Faint))
-                g.DrawString(Label.ToUpperInvariant(), f, b, 16, 14);
-
-            using (var f = new Font("Segoe UI Semibold", 21f))
-            using (var b = new SolidBrush(ValueColor))
-                g.DrawString(Value, f, b, 13, 32);
-
-            if (Meter >= 0)
-            {
-                var track = new Rectangle(16, Height - 34, Width - 32, 6);
-                using (var b = new SolidBrush(Color.FromArgb(255, 10, 10, 10)))
-                using (var p = Round(track, 3)) g.FillPath(b, p);
-                int w = (int)Math.Round(track.Width * Math.Min(1.0, Math.Max(0.0, Meter)));
-                if (w > 3)
-                    using (var b = new SolidBrush(MeterColor))
-                    using (var p = Round(new Rectangle(track.X, track.Y, w, track.Height), 3))
-                        g.FillPath(b, p);
-            }
-
-            if (!string.IsNullOrEmpty(Note))
-                using (var f = new Font("Segoe UI", 8.25f))
-                using (var b = new SolidBrush(Palette.Dim))
-                    g.DrawString(Note, f, b,
-                        new RectangleF(16, Meter >= 0 ? Height - 26 : Height - 40, Width - 32, 34));
-        }
-
-        internal static GraphicsPath Round(Rectangle r, int radius)
-        {
-            var p = new GraphicsPath();
-            int d = radius * 2;
-            if (d <= 0 || r.Width <= d || r.Height <= d) { p.AddRectangle(r); return p; }
-            p.AddArc(r.X, r.Y, d, d, 180, 90);
-            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
-        }
-    }
-
-    // A flat button. Primary carries the accent; the rest stay quiet.
-    class Blade : Control
-    {
-        public bool Primary;
         bool hot, down;
 
-        public Blade()
+        public XTile()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
-            Height = 44;
+            TabStop = true;
         }
 
         protected override void OnMouseEnter(EventArgs e) { hot = true;  Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hot = false; down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { down = true;  Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Focus(); Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e)   { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e)  { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Enabled && (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space))
+                InvokeOnClick(this, EventArgs.Empty);
+            base.OnKeyDown(e);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color fill = Primary
-                ? (down ? Palette.AmdDeep : hot ? Color.FromArgb(255, 255, 45, 52) : Palette.Amd)
-                : (down ? Palette.Tile : hot ? Palette.TileHot : Palette.Tile);
-            using (var b = new SolidBrush(Enabled ? fill : Palette.Tile))
-            using (var p = Tile.Round(r, 8)) g.FillPath(b, p);
-            if (!Primary)
+
+            // The lift: the tile grows a little under the pointer or focus, the
+            // way a selected tile does on a console dashboard.
+            int lift = (Enabled && (hot || Focused)) ? 0 : 3;
+            var r = new Rectangle(lift, lift, Width - 1 - lift * 2, Height - 1 - lift * 2);
+            int radius = Hero ? 14 : 10;
+
+            Color fill = !Enabled ? Palette.Strip
+                       : Hero ? (down ? Palette.AmdDeep : hot || Focused ? Color.FromArgb(255, 212, 24, 31) : Palette.Amd)
+                       : (down ? Palette.Tile : hot || Focused ? Palette.TileHot : Palette.Tile);
+            using (var b = new SolidBrush(fill))
+            using (var p = Draw.Round(r, radius)) g.FillPath(b, p);
+
+            if (!Hero)
                 using (var pen = new Pen(Palette.Rule))
-                using (var p = Tile.Round(r, 8)) g.DrawPath(pen, p);
+                using (var p = Draw.Round(r, radius)) g.DrawPath(pen, p);
 
-            var ink = !Enabled ? Palette.Faint : Primary ? Color.White : Palette.Ink;
-            using (var f = new Font("Segoe UI Semibold", 9.75f))
-            using (var b = new SolidBrush(ink))
-            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                g.DrawString(Text, f, b, r, sf);
+            // Selection ring, outside the tile, only on keyboard or pointer focus.
+            if (Enabled && Focused)
+                using (var pen = new Pen(Palette.Ink, 2f))
+                using (var p = Draw.Round(Rectangle.Inflate(r, 3, 3), radius + 3))
+                    g.DrawPath(pen, p);
 
-            if (Focused && Enabled)
-                using (var pen = new Pen(Palette.Amd, 2))
-                    g.DrawPath(pen, Tile.Round(Rectangle.Inflate(r, -2, -2), 7));
+            int padX = Hero ? 26 : 16;
+            int y = Hero ? 24 : 14;
+            Color ink = !Enabled ? Palette.Faint : Hero ? Color.White : Palette.Ink;
+
+            if (Hero)
+            {
+                Draw.Mark(g, r.X + padX + 22, r.Y + 44, 20, 2.4f, 23);
+                y = r.Y + 84;
+            }
+
+            using (var f = new Font("Segoe UI", Hero ? 7.5f : 7.5f, FontStyle.Bold))
+            using (var b = new SolidBrush(Hero ? Color.FromArgb(200, 255, 255, 255) : Palette.Faint))
+            {
+                if (!string.IsNullOrEmpty(Figure) || Hero)
+                {
+                    g.DrawString(Title.ToUpperInvariant(), f, b, r.X + padX, Hero ? y : r.Y + y);
+                    y = (Hero ? y : r.Y + y) + (int)Math.Ceiling(f.GetHeight(g)) + 4;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(Figure))
+            {
+                using (var f = new Font("Segoe UI Semibold", Hero ? 26f : 20f))
+                using (var b = new SolidBrush(!Enabled ? Palette.Faint : Hero ? Color.White : FigureColor))
+                {
+                    g.DrawString(Figure, f, b, r.X + padX - 3, y);
+                    y += (int)Math.Ceiling(f.GetHeight(g)) + 6;
+                }
+            }
+            else
+            {
+                // An action tile: the name is the content, set in the middle.
+                using (var f = new Font("Segoe UI Semibold", Hero ? 22f : 11.5f))
+                using (var b = new SolidBrush(ink))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                    g.DrawString(Title, f, b,
+                        new RectangleF(r.X + padX, r.Y, r.Width - padX * 2,
+                                       string.IsNullOrEmpty(Sub) ? r.Height : r.Height - 26), sf);
+                y = r.Bottom - 30;
+            }
+
+            if (Meter >= 0)
+            {
+                var track = new Rectangle(r.X + padX, y, r.Width - padX * 2, 6);
+                using (var b = new SolidBrush(Color.FromArgb(255, 8, 8, 8)))
+                using (var p = Draw.Round(track, 3)) g.FillPath(b, p);
+                int w = (int)Math.Round(track.Width * Math.Min(1.0, Math.Max(0.0, Meter)));
+                if (w > 3)
+                    using (var b = new SolidBrush(MeterColor))
+                    using (var p = Draw.Round(new Rectangle(track.X, track.Y, w, track.Height), 3))
+                        g.FillPath(b, p);
+                y += 14;
+            }
+
+            int left = r.Bottom - y - 10;
+            if (!string.IsNullOrEmpty(Sub) && left > 8)
+                using (var f = new Font("Segoe UI", Hero ? 9f : 8.25f))
+                using (var b = new SolidBrush(!Enabled ? Palette.Faint
+                                              : Hero ? Color.FromArgb(220, 255, 255, 255) : Palette.Dim))
+                using (var sf = new StringFormat
+                {
+                    Trimming = StringTrimming.EllipsisCharacter,
+                    FormatFlags = StringFormatFlags.LineLimit,
+                })
+                    g.DrawString(Sub, f, b,
+                        new RectangleF(r.X + padX, y, r.Width - padX * 2, left), sf);
         }
+    }
 
-        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
-        protected override void OnKeyDown(KeyEventArgs e)
+    // Boot screen: the ring sweeps round, the two half-waves come in from the
+    // sides and meet, then the name fades up, with the boot sound under it.
+    class BootScreen : Form
+    {
+        readonly Timer clock = new Timer { Interval = 16 };
+        int ms;
+        const int Span = 2100;
+
+        public BootScreen()
         {
-            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) InvokeOnClick(this, EventArgs.Empty);
-            base.OnKeyDown(e);
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(560, 320);
+            BackColor = Palette.Ground;
+            ShowInTaskbar = false;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            clock.Tick += (s, e) =>
+            {
+                ms += clock.Interval;
+                if (ms >= Span) { clock.Stop(); Close(); }
+                else Invalidate();
+            };
+            Click += (s, e) => Close();
+            KeyDown += (s, e) => Close();
         }
-        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (Settings.Sound) BootSound.Play();
+            clock.Start();
+        }
+        protected override void OnFormClosed(FormClosedEventArgs e) { clock.Dispose(); base.OnFormClosed(e); }
+
+        static double Ease(double t) { t = Math.Min(1, Math.Max(0, t)); return 1 - Math.Pow(1 - t, 3); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            float cx = ClientSize.Width / 2f, cy = 132f, r = 54f;
+
+            double ring = Ease(ms / 700.0);
+            if (ring > 0)
+                using (var pen = new Pen(Palette.Amd, 3f))
+                    g.DrawArc(pen, cx - r, cy - r, r * 2, r * 2, -90, (float)(360 * ring));
+
+            double wave = Ease((ms - 300) / 1000.0);
+            if (wave > 0)
+            {
+                float reach = (float)(r * 1.15 * wave);
+                using (var pen = new Pen(Palette.Amd, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawBeziers(pen, Draw.Half(cx, cy, r, -1, reach));
+                using (var pen = new Pen(Palette.AmdDeep, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawBeziers(pen, Draw.Half(cx, cy, r, 1, reach));
+            }
+
+            double name = Ease((ms - 1100) / 700.0);
+            if (name > 0)
+            {
+                int a = (int)(255 * Math.Min(1, name));
+                using (var f = new Font("Segoe UI Semibold", 26f))
+                using (var b = new SolidBrush(Color.FromArgb(a, Palette.Ink)))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center })
+                    g.DrawString("wave64", f, b, cx, cy + r + 20, sf);
+                using (var f = new Font("Segoe UI", 8.25f))
+                using (var b = new SolidBrush(Color.FromArgb((int)(a * 0.7), Palette.Dim)))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center })
+                    g.DrawString("AMD profile for the ScarlettPort runtime", f, b, cx, cy + r + 66, sf);
+            }
+        }
     }
 
     class Shell : Form
     {
         readonly Paths layout = Paths.Resolve();
         Status status;
-        readonly Tile tCommit = new Tile(), tCard = new Tile(), tPipes = new Tile(), tCache = new Tile();
-        readonly Blade bPlay = new Blade { Text = "Play", Primary = true },
-                       bPreload = new Blade { Text = "Build pipelines" },
-                       bPageFile = new Blade { Text = "Fix page file" },
-                       bLogs = new Blade { Text = "Open logs" },
-                       bRefresh = new Blade { Text = "Refresh" };
+
+        readonly XTile play    = new XTile { Hero = true, Title = "Play" };
+        readonly XTile preload = new XTile { Title = "Build pipelines" };
+        readonly XTile choose  = new XTile { Title = "Choose folder" };
+        readonly XTile verify  = new XTile { Title = "Verify files" };
+        readonly XTile pagef   = new XTile { Title = "Fix page file" };
+        readonly XTile logs    = new XTile { Title = "Open logs" };
+        readonly XTile refresh = new XTile { Title = "Refresh" };
+
         readonly TextBox output = new TextBox();
-        readonly Label hint = new Label();
         Process running;
+        string stripLeft = "", stripRight = "";
 
         public Shell()
         {
@@ -316,34 +615,32 @@ namespace Wave64
             BackColor = Palette.Ground;
             ForeColor = Palette.Ink;
             Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(960, 680);
-            MinimumSize = new Size(760, 560);
+            ClientSize = new Size(1000, 720);
+            MinimumSize = new Size(780, 600);
             StartPosition = FormStartPosition.CenterScreen;
             DoubleBuffered = true;
 
-            foreach (var t in new[] { tCommit, tCard, tPipes, tCache }) Controls.Add(t);
+            foreach (var t in new[] { play, preload, choose, verify, pagef, logs, refresh })
+                Controls.Add(t);
 
-            hint.AutoSize = false;
-            hint.ForeColor = Palette.Dim;
-            hint.Font = new Font("Segoe UI", 8.25f);
-            Controls.Add(hint);
+            play.Click    += (s, e) => Run("");
+            preload.Click += (s, e) => Run("-Preload -NoLaunch");
+            choose.Click  += (s, e) => Choose();
+            verify.Click  += (s, e) => Verify();
+            pagef.Click   += (s, e) => Elevate();
+            logs.Click    += (s, e) => OpenLogs();
+            refresh.Click += (s, e) => Refresh2();
 
             output.Multiline = true;
             output.ReadOnly = true;
             output.ScrollBars = ScrollBars.Vertical;
-            output.BackColor = Color.FromArgb(255, 10, 10, 10);
+            output.BackColor = Color.FromArgb(255, 8, 8, 8);
             output.ForeColor = Palette.Dim;
             output.BorderStyle = BorderStyle.FixedSingle;
             output.Font = new Font("Consolas", 8.5f);
             output.WordWrap = false;
+            output.TabStop = false;
             Controls.Add(output);
-
-            bPlay.Click     += (s, e) => Run("");
-            bPreload.Click  += (s, e) => Run("-Preload -NoLaunch");
-            bPageFile.Click += (s, e) => Elevate();
-            bLogs.Click     += (s, e) => OpenLogs();
-            bRefresh.Click  += (s, e) => Refresh2();
-            foreach (var b in new[] { bPlay, bPreload, bPageFile, bLogs, bRefresh }) Controls.Add(b);
 
             Refresh2();
         }
@@ -355,67 +652,68 @@ namespace Wave64
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            // Mark: a circle crossed by two half-waves in opposite phase.
-            int cx = 46, cy = 46, r = 20;
-            using (var pen = new Pen(Palette.Amd, 2.4f))
-                g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
-            using (var pen = new Pen(Palette.Amd, 3.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawBeziers(pen, Wave(cx, cy, r, -1));
-            using (var pen = new Pen(Palette.AmdDeep, 3.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawBeziers(pen, Wave(cx, cy, r, 1));
+            Draw.Mark(g, 46, 44, 19, 2.3f, 22);
 
-            using (var f = new Font("Segoe UI Semibold", 17f))
+            using (var f = new Font("Segoe UI Semibold", 16f))
             using (var b = new SolidBrush(Palette.Ink))
                 g.DrawString("wave64", f, b, 76, 24);
             using (var f = new Font("Segoe UI", 8.25f))
             using (var b = new SolidBrush(Palette.Dim))
-                g.DrawString("AMD profile for the ScarlettPort runtime", f, b, 78, 51);
+                g.DrawString("AMD profile for the ScarlettPort runtime", f, b, 78, 50);
 
-            using (var pen = new Pen(Palette.Rule))
-                g.DrawLine(pen, 24, 86, ClientSize.Width - 24, 86);
-        }
-
-        static PointF[] Wave(int cx, int cy, int r, int dir)
-        {
-            float x0 = cx - r * 1.15f, x1 = cx, x2 = cx + r * 1.15f;
-            float amp = r * 0.62f * dir;
-            return new[]
-            {
-                new PointF(x0, cy),
-                new PointF(x0 + (x1 - x0) * 0.33f, cy - amp),
-                new PointF(x0 + (x1 - x0) * 0.67f, cy - amp),
-                new PointF(x1, cy),
-                new PointF(x1 + (x2 - x1) * 0.33f, cy + amp),
-                new PointF(x1 + (x2 - x1) * 0.67f, cy + amp),
-                new PointF(x2, cy),
-            };
+            // The figures live in a strip, so they do not compete with the tiles.
+            int y = ClientSize.Height - 118;
+            using (var b = new SolidBrush(Palette.Strip))
+            using (var p = Draw.Round(new Rectangle(24, y, ClientSize.Width - 48, 34), 8))
+                g.FillPath(b, p);
+            using (var f = new Font("Segoe UI", 8.5f))
+            using (var b = new SolidBrush(Palette.Dim))
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                g.DrawString(stripLeft, f, b, new RectangleF(40, y, ClientSize.Width - 80, 34), sf);
+            using (var f = new Font("Segoe UI", 8.5f))
+            using (var b = new SolidBrush(Palette.Faint))
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
+                g.DrawString(stripRight, f, b, new RectangleF(40, y, ClientSize.Width - 80, 34), sf);
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            int pad = 24, gap = 12;
+            int pad = 24, gap = 12, top = 92;
             int w = ClientSize.Width - pad * 2;
-            var tiles = new[] { tCommit, tCard, tPipes, tCache };
-            int cols = w < 760 ? 2 : 4;
-            int tw = (w - gap * (cols - 1)) / cols, th = 128;
-            for (int i = 0; i < tiles.Length; i++)
+            int consoleH = 150;
+            int gridH = ClientSize.Height - top - consoleH - 118 + 92 - gap;
+            if (gridH < 200) gridH = 200;
+
+            // Narrow: one column of the hero above a 2x3 grid. Wide: the hero
+            // takes the left third and the grid fills the rest, 3 across.
+            bool narrow = ClientSize.Width < 820;
+            int cols = narrow ? 2 : 3;
+            int rowH = (gridH - gap) / 2;
+
+            if (narrow)
             {
-                tiles[i].SetBounds(pad + (i % cols) * (tw + gap),
-                                   104 + (i / cols) * (th + gap), tw, th);
+                int heroH = 120;
+                play.SetBounds(pad, top, w, heroH);
+                int gy = top + heroH + gap;
+                int tw = (w - gap) / 2, th = Math.Max(72, (gridH - heroH - gap * 3) / 3);
+                var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+                for (int i = 0; i < rest.Length; i++)
+                    rest[i].SetBounds(pad + (i % 2) * (tw + gap), gy + (i / 2) * (th + gap), tw, th);
             }
-            int rows = (int)Math.Ceiling(tiles.Length / (double)cols);
-            int y = 104 + rows * (th + gap) + 4;
+            else
+            {
+                int heroW = (w - gap * cols) / (cols + 1) + gap;
+                play.SetBounds(pad, top, heroW, gridH);
+                int gx = pad + heroW + gap;
+                int gw = w - heroW - gap;
+                int tw = (gw - gap * 2) / 3;
+                var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+                for (int i = 0; i < rest.Length; i++)
+                    rest[i].SetBounds(gx + (i % 3) * (tw + gap), top + (i / 3) * (rowH + gap), tw, rowH);
+            }
 
-            var buttons = new[] { bPlay, bPreload, bPageFile, bLogs, bRefresh };
-            int bw = (w - gap * (buttons.Length - 1)) / buttons.Length;
-            for (int i = 0; i < buttons.Length; i++)
-                buttons[i].SetBounds(pad + i * (bw + gap), y, bw, 44);
-            y += 44 + 10;
-
-            hint.SetBounds(pad, y, w, 20);
-            y += 24;
-            output.SetBounds(pad, y, w, Math.Max(80, ClientSize.Height - y - pad));
+            output.SetBounds(pad, ClientSize.Height - consoleH + 34, w, consoleH - 34 - pad + 10);
             Invalidate();
         }
 
@@ -424,75 +722,135 @@ namespace Wave64
             status = Status.Read(layout);
 
             bool commitOk = status.CommitLimitMb >= Status.CommitWanted;
-            tCommit.Label = "Commit limit";
-            tCommit.Value = status.CommitLimitMb > 0 ? status.CommitLimitMb.ToString("N0") + " MB" : "unknown";
-            tCommit.Meter = status.CommitLimitMb <= 0 ? -1
-                          : Math.Min(1.0, status.CommitLimitMb / (double)Status.CommitWanted);
-            tCommit.MeterColor = commitOk ? Palette.Ok : Palette.Warn;
-            tCommit.ValueColor = commitOk ? Palette.Ink : Palette.Warn;
-            tCommit.Note = commitOk
-                ? "RAM " + status.RamMb.ToString("N0") + " MB. Clears the 52 GB upstream asks for."
-                : "Under 52 GB. This is what refuses pipeline compiles.";
+            bool ready = status.ProfileFound && status.RuntimeFound && layout.Game != null;
 
-            tCard.Label = "Card memory";
-            tCard.Value = status.CardMb > 0 ? status.CardMb.ToString("N0") + " MB" : "unknown";
-            tCard.Meter = -1;
-            tCard.Note = status.CardMb > 0
-                ? "Budget capped at 70%, about " + ((long)(status.CardMb * 0.70)).ToString("N0") + " MB."
-                : "Could not read qwMemorySize; the profile leaves the budget to the system.";
+            play.Sub = !status.ProfileFound ? "profile\\launch-wave64.ps1 not found next to this program"
+                     : !status.RuntimeFound ? "ScarlettPort not found. Set SCARLETT_DIR."
+                     : layout.Game == null  ? "Pick the folder holding your copy first"
+                     : running != null      ? "Running. Close the title to come back."
+                     : "Series S profile  \u00b7  " + status.PipelinesBuilt.ToString("N0") + " pipelines ready";
 
-            tPipes.Label = "Pipelines built";
-            tPipes.Value = status.PipelinesBuilt.ToString("N0");
-            tPipes.Meter = -1;
-            tPipes.ValueColor = status.PipelinesBuilt > 0 ? Palette.Ok : Palette.Faint;
-            tPipes.Note = status.PipelinesRefused > 0
-                ? status.PipelinesRefused.ToString("N0") + " refused. See warm-bad.txt."
-                : status.PipelinesBuilt > 0 ? "None refused." : "Nothing built yet. Use Build pipelines.";
+            preload.Sub = status.PipelinesBuilt > 0
+                ? status.PipelinesBuilt.ToString("N0") + " built, " +
+                  (status.PipelinesRefused == 0 ? "none refused" : status.PipelinesRefused.ToString("N0") + " refused")
+                : "Nothing built yet";
+            choose.Sub = layout.Game == null ? "No copy set" : Shorten(layout.Game, 30);
+            verify.Sub = "Build identity and required files";
+            pagef.Sub  = commitOk ? "Commit limit clears 52 GB" : "Under 52 GB \u2014 fix this first";
+            logs.Sub   = "Runs and memory samples";
+            refresh.Sub = "Read the figures again";
 
-            tCache.Label = "Cache disk free";
-            tCache.Value = status.CacheFreeMb > 0 ? (status.CacheFreeMb / 1024).ToString("N0") + " GB" : "unknown";
-            tCache.Meter = -1;
-            tCache.Note = status.CacheFreeMb < 24576
-                ? "Under 24 GB: the page pool stays on the Windows page file."
-                : "Enough for the sparse page pool.";
+            play.Enabled    = ready && running == null;
+            preload.Enabled = ready && running == null;
+            verify.Enabled  = status.RuntimeFound && layout.Game != null && running == null;
+            choose.Enabled  = running == null;
 
-            bool ready = status.ProfileFound && status.RuntimeFound;
-            bPlay.Enabled = bPreload.Enabled = ready && running == null;
-            if (!status.ProfileFound)
-                hint.Text = "profile\\launch-wave64.ps1 not found next to this program.";
-            else if (!status.RuntimeFound)
-                hint.Text = "ScarlettPort not found. Set SCARLETT_DIR, or put this folder beside the checkout.";
-            else if (running != null)
-                hint.Text = "Running. Close the title to come back.";
-            else
-                hint.Text = "Runtime: " + layout.Runtime;
+            stripLeft = string.Format(
+                "Commit {0}  \u00b7  RAM {1}  \u00b7  Card {2}  \u00b7  Cache disk {3} GB free",
+                status.CommitLimitMb > 0 ? status.CommitLimitMb.ToString("N0") + " MB" : "unknown",
+                status.RamMb.ToString("N0") + " MB",
+                status.CardMb > 0 ? status.CardMb.ToString("N0") + " MB" : "unknown",
+                (status.CacheFreeMb / 1024).ToString("N0"));
+            stripRight = layout.Runtime == null ? "no runtime" : Shorten(layout.Runtime, 40);
+
+            pagef.FigureColor = commitOk ? Palette.Ok : Palette.Warn;
             Invalidate();
+        }
+
+        static string Shorten(string path, int max)
+        {
+            if (string.IsNullOrEmpty(path) || path.Length <= max) return path ?? "";
+            return path.Substring(0, 10) + "\u2026" + path.Substring(path.Length - (max - 11));
+        }
+
+        void Choose()
+        {
+            using (var d = new FolderBrowserDialog())
+            {
+                d.Description = "Pick the folder holding " + Paths.TitleExe + ".";
+                d.ShowNewFolderButton = false;
+                if (layout.Game != null) d.SelectedPath = layout.Game;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+
+                if (!Paths.HasTitle(d.SelectedPath))
+                {
+                    MessageBox.Show(this,
+                        Paths.TitleExe + " is not in that folder.\r\n\r\n" + d.SelectedPath +
+                        "\r\n\r\nPick the folder that holds the executable itself, not the one above it.",
+                        "wave64", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                Settings.GameDir = d.SelectedPath;
+                layout.Game = d.SelectedPath;
+                Append("copy set to " + d.SelectedPath);
+                Refresh2();
+            }
+        }
+
+        // The runtime identifies the build by the BLAKE3 of the executable and
+        // checks the package's required files. `run` without --execute does both
+        // and stops, so this surfaces the runtime's own verdict instead of
+        // reimplementing a check beside it.
+        //
+        // Not covered: the archive integrity scan (an RPF9 header on every
+        // archive, which catches blocks zeroed by an interrupted download) only
+        // runs on a real start.
+        void Verify()
+        {
+            if (layout.Runtime == null || layout.Game == null) return;
+            var vic = Path.Combine(layout.Runtime, @"engine\target\release\scarlett.exe");
+            if (!File.Exists(vic)) { Append("scarlett.exe not found at " + vic); return; }
+
+            output.Clear();
+            Append("Verifying " + layout.Game);
+            Append("(build identity and required files; archive integrity is only checked on a real start)");
+            Append("");
+            var psi = Base(vic, "run \"" + Path.Combine(layout.Game, Paths.TitleExe) + "\"", layout.Runtime);
+            Start(psi, code => code == 0
+                ? "--- the runtime raised nothing ---"
+                : "--- the runtime reported a problem (exit " + code + "); read the lines above ---");
         }
 
         void Run(string args)
         {
             if (running != null || !status.ProfileFound) return;
             output.Clear();
+            var a = "-NoProfile -ExecutionPolicy Bypass -File \"" + layout.Profile + "\""
+                  + (layout.Game != null ? " -GameDir \"" + layout.Game + "\"" : "")
+                  + " " + args;
+            var psi = Base("powershell.exe", a, Path.GetDirectoryName(layout.Profile));
+            Start(psi, code => "--- exited with code " + code + " ---");
+        }
+
+        ProcessStartInfo Base(string file, string args, string cwd)
+        {
             var psi = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + layout.Profile + "\" " + args,
+                FileName = file,
+                Arguments = args,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(layout.Profile),
+                WorkingDirectory = cwd,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
             };
             if (layout.Runtime != null) psi.EnvironmentVariables["SCARLETT_DIR"] = layout.Runtime;
+            if (layout.Game != null) psi.EnvironmentVariables["SCARLETT_GAME_DIR"] = layout.Game;
+            if (!string.IsNullOrEmpty(layout.Cache)) psi.EnvironmentVariables["SCARLETT_CACHE_DIR"] = layout.Cache;
+            return psi;
+        }
 
+        void Start(ProcessStartInfo psi, Func<int, string> ending)
+        {
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (s, e) => Append(e.Data);
             p.ErrorDataReceived  += (s, e) => Append(e.Data);
             p.Exited += (s, e) => BeginInvoke((Action)(() =>
             {
-                Append("--- exited with code " + p.ExitCode + " ---");
+                Append("");
+                Append(ending(p.ExitCode));
                 running = null;
                 Refresh2();
             }));
@@ -523,7 +881,7 @@ namespace Wave64
                 Append("configure-pagefile.ps1 not found.");
                 return;
             }
-            if (MessageBox.Show(
+            if (MessageBox.Show(this,
                     "This sets a fixed 48 GB page file on the cache drive and needs Administrator. " +
                     "A reboot is required afterwards.\r\n\r\nContinue?",
                     "wave64", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
@@ -555,7 +913,7 @@ namespace Wave64
         {
             if (running != null && !running.HasExited)
             {
-                if (MessageBox.Show("Something is still running. Close anyway?", "wave64",
+                if (MessageBox.Show(this, "Something is still running. Close anyway?", "wave64",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 { e.Cancel = true; return; }
             }
@@ -563,10 +921,18 @@ namespace Wave64
         }
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // --no-boot skips the boot screen, for anyone starting this from a
+            // script or who simply does not want it.
+            bool boot = true;
+            foreach (var a in args)
+                if (a.Equals("--no-boot", StringComparison.OrdinalIgnoreCase)) boot = false;
+            if (boot)
+                using (var b = new BootScreen())
+                    b.ShowDialog();
             Application.Run(new Shell());
         }
     }

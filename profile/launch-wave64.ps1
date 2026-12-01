@@ -509,7 +509,7 @@ if ($Preload) {
         Write-Host ("Already made:    {0,8}    (warm-done.txt)" -f (Get-Content $done -ReadCount 0).Count)
     }
     Write-Host "This takes a while. Ctrl+C is safe: the next run resumes." -ForegroundColor Yellow
-    Write-Host "Watch warm-done.txt, not host-pipelines.bin - that file is written by a run, not by warm." -ForegroundColor DarkGray
+    Write-Host "Watch warm-done.txt for progress. host-pipelines.bin is the library and is written once, at the end." -ForegroundColor DarkGray
     Write-Host ""
     $ErrorActionPreference = 'Continue'
     & $vic preload --all

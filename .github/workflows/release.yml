@@ -18,13 +18,41 @@ permissions:
   contents: write
 
 jobs:
-  package:
-    runs-on: ubuntu-latest
+  # The launcher is a Windows executable, so it needs a Windows runner: it is
+  # built with the csc.exe that ships with Windows, no SDK and no NuGet.
+  launcher:
+    runs-on: windows-latest
     steps:
       - name: Check out
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Build wave64.exe
+        shell: pwsh
+        run: .\launcher\build.ps1
+
+      - name: Hand it to the packaging job
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-exe
+          path: launcher/wave64.exe
+          if-no-files-found: error
+
+  package:
+    runs-on: ubuntu-latest
+    needs: launcher
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Take the built launcher
+        uses: actions/download-artifact@v4
+        with:
+          name: launcher-exe
+          path: launcher
 
       - name: Work out the version
         id: v
@@ -82,6 +110,8 @@ jobs:
           name="wave64-${{ steps.v.outputs.version }}"
           mkdir -p "dist/$name"
           cp -r profile patches README.md CHANGELOG.md LICENSE "dist/$name/"
+          mkdir -p "dist/$name/launcher"
+          cp launcher/wave64.exe launcher/Wave64.cs launcher/build.ps1 "dist/$name/launcher/"
           (cd dist && zip -r "$name.zip" "$name" >/dev/null)
           (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
           ls -l dist

@@ -324,10 +324,16 @@ Other switches:
 `scarlett preload --all` runs `shaders` then `warm` over every pipeline in the
 runtime's own book, each in its own process. The result is retained by the D3D12
 and driver implicit shader cache, so the title does not stop to compile while
-you play. Progress is recorded in `warm-done.txt`, so it is resumable: stop it
-and the next run continues. `host-pipelines.bin` does **not** grow during this —
-that file is written by a run, not by `warm`, and watching it is how you
-convince yourself nothing is happening when it is.
+you play. Progress is recorded line by line in `warm-done.txt`, so it is
+resumable: stop it and the next run continues from there.
+`host-pipelines.bin` is the pipeline library, and it is written **once at the
+end** rather than as it goes — so watching that file during a preload is how
+you convince yourself nothing is happening when it is. Watch `warm-done.txt`.
+
+Measured here: 83,549 pipelines warmed with none refused, then the library
+saved in one step, 84 KB to 668 KB, holding 4,078 pipelines made plus 611
+loaded, of which 1,450 are marked to start early. About 35 minutes in all,
+1,224 s of it the library phase.
 
 A driver or translator update invalidates the work. The book only ever contains
 pipelines the title has already asked for, so this is iterative: play further,
