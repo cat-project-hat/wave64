@@ -19,6 +19,14 @@ if (-not (Test-Path $csc)) {
 
 $out = Join-Path $here 'wave64.exe'
 $src = Join-Path $here 'Wave64.cs'
+$ico = Join-Path $here 'wave64.ico'
+
+# The icon is drawn from the same shape the application paints, so it cannot
+# drift. Generated rather than committed.
+if (-not (Test-Path $ico)) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'make-icon.ps1')
+    if (-not (Test-Path $ico)) { throw "make-icon.ps1 did not produce $ico" }
+}
 
 # /target:winexe so no console window opens behind the form.
 # System.Management is for the memory figures, Microsoft.Win32 registry access
@@ -28,7 +36,7 @@ $refs = @(
 ) | ForEach-Object { "/reference:$_" }
 
 Write-Host "Compiling with $(Split-Path $csc -Leaf)..."
-& $csc /nologo /target:winexe /optimize+ /warn:4 /out:"$out" @refs "$src"
+& $csc /nologo /target:winexe /optimize+ /warn:4 /win32icon:"$ico" /out:"$out" @refs "$src"
 if ($LASTEXITCODE -ne 0) { throw "compile failed (exit $LASTEXITCODE)" }
 
 $size = [math]::Round((Get-Item $out).Length / 1KB, 1)

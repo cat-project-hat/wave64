@@ -524,6 +524,23 @@ namespace Wave64
         }
     }
 
+    // The window and taskbar icon, taken from the executable's own resource so
+    // there is one source for it (build.ps1 embeds it with /win32icon).
+    static class AppIcon
+    {
+        static Icon cached;
+        static bool tried;
+
+        public static Icon Load()
+        {
+            if (tried) return cached;
+            tried = true;
+            try { cached = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { cached = null; }
+            return cached;
+        }
+    }
+
     // Boot screen: the ring sweeps round, the two half-waves come in from the
     // sides and meet, then the name fades up, with the boot sound under it.
     class BootScreen : Form
@@ -627,6 +644,7 @@ namespace Wave64
             MinimumSize = new Size(720, 520);
             StartPosition = FormStartPosition.CenterScreen;
             DoubleBuffered = true;
+            Icon = AppIcon.Load();
 
             foreach (var t in new[] { play, preload, choose, verify, pagef, logs, refresh })
                 Controls.Add(t);
