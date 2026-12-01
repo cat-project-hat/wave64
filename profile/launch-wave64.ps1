@@ -16,6 +16,8 @@
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
 #   -ThinThreads <n>     override the recording pool size, to A/B it
+#   -KeepRamGb <n>       minimum working set kept in RAM for the title, in GB.
+#                        Default: half of installed RAM. 0 turns it off.
 #   -FillTitle           opt-in CPU win with a stale-constant risk (see below)
 #   -NoFileBacked        keep the page pool on the Windows page file
 #   -NoLook              turn the image-correctness switches OFF (debug only)
@@ -85,7 +87,10 @@ param(
     # Resolution order: this switch, then SCARLETT_DIR, then the parent of this
     # script's folder, then a sibling named ScarlettPort.
     [string]$ScarlettDir,
-    [string]$CacheDir = 'C:\scarlett-cache'
+    [string]$CacheDir = 'C:\scarlett-cache',
+    # Minimum working set kept in RAM for the title, in GB. -1 picks half of
+    # installed RAM; 0 turns it off. See the block near the launch.
+    [int]$KeepRamGb = -1
 )
 $ErrorActionPreference = 'Stop'
 
@@ -173,11 +178,25 @@ if ($commitLimit -lt $needed) {
 # Cap on host-RAM copies of textures, sized from the real commit limit. The
 # reference run held 4051 MB of them under a 12288 cap that therefore never
 # fired.
-$textureSoftMB =
+$byCommit =
     if     ($commitLimit -ge 73728) { 8192 }   # >= 72 GB: a large fixed page file is in place
     elseif ($commitLimit -ge 57344) { 6144 }   # >= 56 GB
     elseif ($commitLimit -ge 45056) { 4096 }   # >= 44 GB
     else                            { 2560 }   # default page file: keep it tight
+
+# ...but the binding constraint is physical RAM, not the commit limit, and
+# sizing on commit alone was wrong. Measured on the reference machine with a
+# 81,768 MB commit limit, which picked 8192 here: free commit never fell below
+# 35,000 MB, while free *physical* RAM fell to 451 MB with the process at
+# 22,790 MB private. That is under SCARLETT_MEMORY_FLOOR_MB (1,024), so the
+# guard throttled a compile — one refusal, where the commit wall used to cause
+# 1,402. The commit fix held; the RAM ceiling is a different ceiling.
+#
+# A sixth of installed RAM leaves room for the rest of the process, the page
+# pool's working set and the system. On 32 GB that is about 5.3 GB rather than
+# the 8 GB the commit tier alone would allow.
+$byRam = [int]($ramMB / 6)
+$textureSoftMB = [Math]::Max(1536, [Math]::Min($byCommit, $byRam))
 
 # Card budget, derived from the card rather than hardcoded. The reference run
 # held 13343 MB of a 14999 MB budget on a 16 GB card and the driver had nothing
@@ -600,7 +619,53 @@ $errLog = $log -replace '\.log$', '.err.log'
 $proc = Start-Process -FilePath $vic `
     -ArgumentList @('run', "`"$exe`"", '--execute', '--console', $Console) `
     -RedirectStandardOutput $log -RedirectStandardError $errLog `
-    -NoNewWindow -PassThru -Wait
+    -NoNewWindow -PassThru
+
+# ---------------------------------------------------------------------------
+# Keep the title's memory in RAM
+# ---------------------------------------------------------------------------
+# The engine has this (`keep_ram`, SCARLETT_KEEP_RAM_GB), and its own comment
+# describes this machine exactly: "On a 32 GB PC the game commits about 28 GB;
+# when the PC ran low, Windows cut its working set from 15 GB to 2 GB at once
+# and the game ran at half speed for minutes while it read its memory back
+# from disk."
+#
+# Measured here: free physical RAM fell to 451 MB with the process at 22,790 MB
+# private, and the frame rate collapsed to 4.3 fps with a 759 ms frame.
+#
+# But `keep_ram()` is called from play.rs's prepare, so it runs for
+# `scarlett play` and NOT for `scarlett run`, which is the path this profile
+# uses. Setting the variable alone would do nothing. So apply the same call to
+# the child ourselves: SetProcessWorkingSetSizeEx with
+# QUOTA_LIMITS_HARDWS_MIN_ENABLE (0x1), the maximum left as a hint (0x8).
+# Other programs get paged out instead of the title's own memory.
+#
+# -KeepRamGb 0 turns it off. Windows refuses a figure too large for the PC,
+# which is reported rather than hidden.
+if ($KeepRamGb -lt 0) { $KeepRamGb = [int]($ramMB / 1024 / 2) }   # half of installed RAM
+if ($KeepRamGb -gt 0 -and $proc) {
+    if (-not ('Wave64.Ws' -as [type])) {
+        Add-Type -Namespace Wave64 -Name Ws -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool SetProcessWorkingSetSizeEx(IntPtr h, UIntPtr min, UIntPtr max, uint flags);
+'@
+    }
+    $min = [uint64]$KeepRamGb * 1GB
+    try {
+        $ok = [Wave64.Ws]::SetProcessWorkingSetSizeEx(
+                $proc.Handle, [UIntPtr]$min, [UIntPtr]($min * 2), 0x1 -bor 0x8)
+        if ($ok) {
+            Write-Host ("Memory          at least {0} GB of the title's memory kept in RAM" -f $KeepRamGb) -ForegroundColor Cyan
+        } else {
+            Write-Warning ("Windows refused to keep {0} GB in RAM (error {1}); running without it." -f `
+                $KeepRamGb, [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+        }
+    } catch {
+        Write-Warning "Could not set the working set: $($_.Exception.Message)"
+    }
+}
+
+$proc.WaitForExit()
 $exitCode = $proc.ExitCode
 
 if ($monitor) { Stop-Job $monitor -ErrorAction SilentlyContinue; Remove-Job $monitor -Force -ErrorAction SilentlyContinue }

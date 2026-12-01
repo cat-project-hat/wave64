@@ -310,6 +310,7 @@ Other switches:
 | `-SeriesX` | Series X profile: more quality, more memory |
 | `-CacheDir <path>` | runtime cache location; keep it on your fastest disk |
 | `-ThinThreads <n>` | override the recording pool size, to A/B it |
+| `-KeepRamGb <n>` | minimum working set kept in RAM for the title, in GB. Default: half of installed RAM. 0 turns it off. See below. |
 | `-SkipShaders` | skip shader translation |
 | `-SkipWarm` | skip the pipeline warm-up after translation |
 | `-NoMonitor` | do not write `logs\memory-*.csv` while playing |
@@ -318,6 +319,29 @@ Other switches:
 | `-NoLook` | turn the image-correctness switches off; debugging only |
 | `-FastBoot` | skip logos and menus; testing only |
 | `-RayTracing` | enable the structure builder. It prints a warning and should stay off: upstream calls it broken. |
+
+### A note on keeping memory in RAM
+
+The engine has `SCARLETT_KEEP_RAM_GB`, and its own comment describes a 32 GB
+machine: "when the PC ran low, Windows cut its working set from 15 GB to 2 GB
+at once and the game ran at half speed for minutes while it read its memory
+back from disk."
+
+That happened here. Free physical RAM fell to 451 MB with the process at
+22,790 MB private, and the frame rate collapsed from 17.5 fps to 4.3, with a
+759 ms frame. Note that free *commit* never fell under 35,000 MB during that:
+the commit wall is fixed, and this is a different ceiling.
+
+Two things follow, and the profile does both:
+
+- `keep_ram()` is called from `play.rs`'s prepare, so it runs for
+  `scarlett play` and **not** for `scarlett run`, which is the path this
+  profile uses. Setting the variable alone does nothing. The launcher makes
+  the same call on the child process itself.
+- The texture cap is sized from physical RAM, not only from the commit limit.
+  Sizing on commit alone was wrong: an 81,768 MB commit limit picked 8,192 MB
+  of host texture copies on a machine with 32 GB of RAM. It is now the lower
+  of the commit tier and a sixth of installed RAM, which gives 5,436 MB here.
 
 ### A note on `preload`
 
