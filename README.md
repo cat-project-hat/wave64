@@ -1,12 +1,70 @@
 # wave64
 
-**An AMD-dedicated profile for the ScarlettPort runtime.** Native wave64, a page
-pool that does not eat the Windows commit limit, and worker pools sized for the
-card instead of for NVIDIA.
+**Runs an Xbox Series title on a Radeon PC without the memory wall.**
 
-Version 0.1.0 · tested on one machine only · see [What is actually measured](#what-is-actually-measured)
+Every surviving project in this space is tuned for NVIDIA. wave64 is the AMD
+side: a profile and a launcher over the ScarlettPort runtime, plus one patch to
+its engine. Native wave64, a page pool that stays off the Windows commit limit,
+worker pools sized for the card, and a window that asks for what it needs
+instead of naming environment variables.
 
----
+[![licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#hardware)
+[![gpu](https://img.shields.io/badge/GPU-AMD%20RDNA%202%20or%20newer-ED1C24)](#hardware)
+
+## What it does, in numbers
+
+One machine, one run per figure, no A/B repeats. Everything here was measured;
+nothing is estimated.
+
+| | before the profile | after |
+|---|---|---|
+| **Host pipelines refused** (`0x8007000E`) | **1,402** | **0** |
+| Windows commit limit | 39,784 MB | 81,768 MB |
+| Process private bytes | 26,634 MB | 20,762 MB |
+| Draws dropped in one frame | 478, across 248 pipelines | 1 |
+| Pipelines refused during an offline preload | — | 0, across 88,568 built |
+
+The picture used to stay black and text came out missing because thousands of
+pipelines were never built: free commit fell under the engine's compile floor
+and every driver compile was refused. That is fixed, and the open world runs.
+
+Then, across two full sessions in the open world (254 and 76 cadence samples):
+
+| | before | after |
+|---|---|---|
+| median | 15.6 fps | 14.8 fps |
+| 10th percentile | 8.3 fps | **11.5 fps** |
+| worst sample | 1.5 fps | **4.8 fps** |
+| frames over 100 ms, per sample | 7.6 | **6.2** |
+| pipelines built during play, per sample | 4.2 | **2.7** |
+
+**Read that honestly: the median did not improve.** 15.6 to 14.8 is inside the
+spread of two sessions that were not the same route. What moved is the floor —
+the 10th percentile rose by 39% and the worst sample more than tripled. These
+changes made the game steadier, not faster.
+
+## Measured on
+
+| | |
+|---|---|
+| CPU | AMD Ryzen 7 5700G, 8 cores / 16 threads |
+| GPU | AMD RX 6900 XT, 16 GB (RDNA 2) |
+| RAM | 32 GB, with a 48 GB fixed page file |
+| Title | on a SATA hard disk |
+| Runtime cache | on an NVMe SSD |
+| OS | Windows 11 build 26300 |
+
+For scale, from other projects on their own hardware: ScarlettPort reports
+16–17 fps standing and 11–13 walking on an RTX 3060 with a Ryzen 5 5600X, and
+22 fps median on an RX 9060 XT with a Ryzen 7 7700X — the best figure published
+anywhere in this space. A 5700G is an APU with half the L3 cache of a 5600X, on
+a workload that is sensitive to it.
+
+**60 fps is not reachable here, by anyone.** A frame costs about 0.53
+core-seconds upstream, so eight cores give roughly 15 fps at perfect scaling.
+ScarlettPort's own stated goal is 30 and its status table still marks that as
+not reached. If that is what you came for, no profile will give it to you.
 
 ## What this is
 
@@ -174,7 +232,8 @@ freezes, and the worst frames made less bad.
 
 ## Hardware
 
-Upstream's list, which this profile does not relax:
+Upstream's list, which this profile does not relax. The table under
+[Measured on](#measured-on) is the machine every figure here comes from.
 
 - Windows 10/11 x64 (developed on Windows 11 build 26300)
 - A CPU with **AVX2** — most CPUs from 2013 on; pre-Haswell Intel and older
