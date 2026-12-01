@@ -47,3 +47,7 @@ desktop.ini
 scarlett.toml
 scarlett-settings.txt
 .claude/settings.local.json
+
+# Launcher build output. Built by launcher\build.ps1 and by CI; not committed.
+launcher/wave64.exe
+launcher/*.pdb
