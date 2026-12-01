@@ -93,7 +93,7 @@ jobs:
           set -eu
           name="wave64-${{ steps.v.outputs.version }}"
           mkdir -p "dist/$name"
-          cp -r profile patches README.md CHANGELOG.md LICENSE "dist/$name/"
+          cp -r profile patches README.md CHANGELOG.md LICENSE NOTICE.md "dist/$name/"
           mkdir -p "dist/$name/launcher"
           cp launcher/wave64.exe launcher/Wave64.cs launcher/build.ps1 launcher/make-icon.ps1 "dist/$name/launcher/"
           (cd dist && zip -r "$name.zip" "$name" >/dev/null)

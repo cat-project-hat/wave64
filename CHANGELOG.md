@@ -68,3 +68,63 @@ Recorded so nobody spends a run on them again:
   writes", and the AMD-first fork that shipped it reported 1.1–1.3 fps.
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
+
+## Unreleased
+
+Measured on the same machine as 0.1.0, playing the open world. Two runs,
+before and after, 254 and 76 cadence samples.
+
+### Fixed
+
+- **Freezes.** 763 pipelines were being built *during* play at
+  `make_ms_each=307`, and `SCARLETT_PIPELINE_WAIT_MS` was 750 — a value set
+  when every pipeline was being refused and waiting was the only sane choice.
+  With a warm library that value is the freeze. It is now picked from the
+  state of the library: 200 ms once a preload has filled it, 750 when nothing
+  is prebuilt. `-PipelineWaitMs` overrides it.
+- **Physical RAM, not commit.** Free physical RAM fell to 451 MB with the
+  process at 22,790 MB private, one compute pipeline was refused and the frame
+  rate collapsed to 4.3 fps with a 759 ms frame — while free *commit* never
+  fell under 35,000 MB. The texture cap was sized from the commit limit alone,
+  so 81,768 MB of commit picked 8,192 MB of host texture copies on a 32 GB
+  machine. It is now the lower of the commit tier and a sixth of installed RAM.
+- **Working set.** `keep_ram()` runs for `scarlett play` and not for
+  `scarlett run`, which is the path this profile uses, so
+  `SCARLETT_KEEP_RAM_GB` would have done nothing. The launcher makes the same
+  `SetProcessWorkingSetSizeEx` call on the child itself.
+- **Book growth detection** compared modification times, and the title writes
+  the book as it plays, so the warning fired after every launch. It compares
+  sizes against a mark written when the preload finishes.
+- **LICENSE** held a notice and a reminder to append the licence text, not the
+  text. GitHub reported `NOASSERTION`. `LICENSE` is now the canonical
+  GPL-3.0 text and `NOTICE.md` carries the copyright and provenance.
+
+### Added
+
+- A **Choose runtime** tile. Tested as a new user receives the archive:
+  running the launcher answered "ScarlettPort not found ... set SCARLETT_DIR",
+  which is a dead end for someone who has just unzipped a download.
+- An application icon, drawn from the same mark the window paints, at nine
+  sizes, embedded with `/win32icon`.
+- A boot screen with a sound synthesised in code rather than shipped.
+- Card budget 78% of the card once the library is warm, 70% before: the
+  texture queue sat at 10,538 MB of an 11,458 MB budget with 99 MB free, so
+  textures were being let go and uploaded again from the disk.
+
+### Measured
+
+| | before | after |
+|---|---|---|
+| samples | 254 | 76 |
+| median | 15.6 fps | 14.8 fps |
+| 10th percentile | 8.3 fps | **11.5 fps** |
+| minimum | 1.5 fps | **4.8 fps** |
+| frames over 100 ms, per sample | 7.6 | **6.2** |
+| pipelines built in play, per sample | 4.2 | **2.7** |
+| pipelines refused | 2 | **0** |
+
+The median did not improve; it moved from 15.6 to 14.8, which is within the
+spread of two sessions that were not the same route. What moved is the floor:
+the 10th percentile rose by 39% and the worst sample went from 1.5 fps to 4.8.
+This set of changes made the game steadier, not faster, and the numbers are
+here rather than summarised so that can be checked.

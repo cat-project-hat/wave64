@@ -432,6 +432,9 @@ ahead of time.
 ## License
 
 GPL-3.0-or-later, inherited from the engine this profile configures and from the
-projects the settings were taken from. See `LICENSE` and the provenance table
-above. This repository contains no title code, assets or data, and no console
-SDK material.
+projects the settings were taken from. `LICENSE` is the licence text itself;
+`NOTICE.md` carries the copyright, the provenance table and what must never be
+published from the runtime's cache.
+
+This repository contains no title code, assets or data, and no console SDK
+material.
