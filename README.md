@@ -1,0 +1,359 @@
+# wave64
+
+**An AMD-dedicated profile for the ScarlettPort runtime.** Native wave64, a page
+pool that does not eat the Windows commit limit, and worker pools sized for the
+card instead of for NVIDIA.
+
+Version 0.1.0 · tested on one machine only · see [What is actually measured](#what-is-actually-measured)
+
+---
+
+## What this is
+
+ScarlettPort is a bring-your-own-copy compatibility layer: the title's own x64
+code runs natively on your CPU and its RDNA2 GPU code is recompiled for your
+card. It is not an emulator and this repository does not change that.
+
+Every surviving project in this space is tuned for NVIDIA. ScarlettPort's engine
+is rebased onto VIctory-NVIDIA; AnyXboxX states in its own README that it is
+"focused on NVIDIA" and that "AMD cards work too, but less well". The four
+AMD-oriented forks that existed (Belobug, avatarmanz, CGBJ-VIctory, DexNom) were
+all removed from GitHub in late November 2026.
+
+This repository is the AMD side of that gap. It is a **profile and a launcher**,
+plus one patch to the upstream engine. It is not a fork of the engine.
+
+## What this is not
+
+- Not an emulator, and not a step towards one.
+- Not a copy of ScarlettPort. You install ScarlettPort yourself.
+- Not a place where any title's code, assets, data, dumps, shader caches or
+  pipeline caches are kept. Supply your own legally purchased copy. Note that
+  `known-pipelines.bin`, `known-shaders.bin` and the `shaders` folder in the
+  runtime cache are **derived from the title** — they are excluded by
+  `.gitignore` and must never be published.
+- Not a performance miracle. Read the ceiling below before you install it.
+
+## What it is built on
+
+| Component | Source | License |
+|---|---|---|
+| Runtime and engine | [ScarlettPort](https://github.com/ZigZagBoi1/ScarlettPort), commit `75e38d2` (2026-11-30) | GPL-3.0-or-later |
+| Engine lineage | [VIctory](https://github.com/Marvisak/VIctory) → [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) | GPL-3.0-or-later |
+| Worker-pool sizes | [AnyXboxX](https://github.com/LooperSalty/AnyXboxX) `crates/anyxboxx/src/run/settings.rs`, `BIG_POOLS` | GPL-3.0-or-later |
+| Pool lineage | [Vice-Tay](https://github.com/TaynanGT/Vice-Tay) (AnyXboxX's own base) | see upstream |
+| This repository | the launcher, the profile, the patch, these docs | GPL-3.0-or-later |
+
+Nothing here is original engine work. The three ideas that matter were taken
+from the projects above and are credited inline in the scripts.
+
+## What it changes
+
+### 1. File-backed physical pages on Windows
+
+`patches/0001-file-backed-physical-pages-on-windows.patch`, one line of logic in
+`engine/crates/scarlett-hle/src/modules/xmem.rs`.
+
+Upstream gates `SCARLETT_FILE_BACKED_PAGES=1` behind a Wine check
+(`on_wine().then(|| PAGE_FILES.get())`), so on Windows it does nothing. But a
+`SEC_RESERVE` pagefile section is charged to the Windows commit limit as soon as
+it is mapped, resident or not. On this machine the title's page pool stood at
+**3,977 MB of commit with 0 MB in memory** while the PC had 2,653 MB left to
+commit. A section over a sparse file is charged to the file instead.
+
+The code path was already there and already correct for Windows — `Section::new`
+handles it explicitly ("a real file mapping takes neither `SEC_COMMIT` nor
+`SEC_RESERVE`") and there is a native unit test
+(`file_backed_pages_alias_data_and_the_last_view_owns_the_file`, passes on
+Windows). Only the gate was lifted. It stays opt-in behind the same switch.
+
+Cost: file-backed sections are deliberately not eligible for native GPU import.
+On this title that costs nothing — the run log already said `not one
+native-import-eligible stretch of a section: Scattered`, so the import was not
+happening anyway. On another title it might cost something.
+
+**This patch belongs upstream, not here.** It fixes a real problem for anyone
+with 32 GB of RAM or less. It is kept in this repository only until it is
+submitted and accepted.
+
+### 2. Worker pools from AnyXboxX
+
+ScarlettPort's defaults are `THIN_THREADS=8`, `UNDER_THREADS=6` and
+`LAND_THREADS=available_parallelism()/4` capped at 4 — on a 16-thread CPU that
+is **8/6/4**. AnyXboxX measured exactly that configuration against **12/8/6**
+and switches to the larger set from 16 logical CPUs. Their comment records the
+landing pool sitting full before and not after.
+
+The launcher applies 12/8/6 from 16 logical CPUs, as they do. Their measurement
+is quoted below; it is theirs, not ours.
+
+### 3. A profile that is sized from the machine
+
+`profile/launch-wave64.ps1` reads the real commit limit and sizes the caches
+from it, instead of using fixed numbers. It also corrects four settings that
+were wrong in the profile this started from:
+
+| Setting | Was | Why it was wrong |
+|---|---|---|
+| `SCARLETT_TEXTURE_SOFT_MB` | 12288, labelled "VRAM" | It caps **host RAM** copies of textures (`resource.rs`), not VRAM. At 12288 it never triggered. |
+| `SCARLETT_VRAM_BUDGET_MB` | unset | This is the actual card budget. Nothing capped the card. |
+| `SCARLETT_PIPELINE_WAIT_MS` | 8 | The default is **500**, not 0. 8 ms discards draws before a worker finishes. |
+| `VICTORY_*` (7 variables) | set | The engine reads `SCARLETT_*` only. `grep -r 'VICTORY_' engine/**/*.rs` returns nothing. |
+
+It also never sets `SCARLETT_SHADER_LOOP_LIMIT`. In this engine that is a
+`diagnostics`-feature switch whose default is 2^20; forcing a low value
+truncates every translated loop.
+
+## What is actually measured
+
+**Everything in this section was measured on one machine: Ryzen 7 5700G
+(8 cores / 16 threads), RX 6900 XT 16 GB, 32 GB RAM, Windows 11 26300, title on
+a SATA HDD, runtime cache on an NVMe SSD. One run per figure. No A/B repeats.**
+
+Memory and pipeline behaviour, before and after:
+
+| | Before | After |
+|---|---|---|
+| Windows commit limit | 39,784 MB | 81,768 MB |
+| Host pipelines refused in-game (`0x8007000E`) | 1,402 | 838 after the patch alone |
+| Process private bytes | 26,634 MB | 20,762 MB |
+| Draws dropped in one frame | 478 (248 pipelines) | 1 (1 pipeline) |
+| Pipelines refused during an offline `preload --all` | — | **0**, across 83,549 built of the 83,550 in the book |
+
+The mechanism behind the refusals, from the engine's own log:
+
+```
+compile memory floors: physical_mb=1024 commit_mb=4096
+the PC has 4,024 MB free and 2,082 MB left to commit
+1402 host pipelines failed (608 compute; 443 graphics; 351 mesh) 0x8007000e
+```
+
+`scarlett_gpu::compilemem` starts a driver compile only while free commit stays
+above `SCARLETT_COMMIT_FLOOR_MB` (4,096). Free commit fell under it, so every
+compile was refused and every draw that needed one was dropped. This is why the
+picture stayed black and why text was missing — not a rendering fault.
+
+### What is NOT measured
+
+Be clear about this before installing:
+
+- **No frame rate of our own.** Not one fps figure in this repository was
+  measured on this profile. The numbers quoted below are upstream's, on their
+  hardware.
+- **12/8/6 is not verified here.** It is applied on the strength of AnyXboxX's
+  measurement on a different CPU.
+- `SCARLETT_FETCH_CHECK=1` is applied on the strength of upstream's own
+  `docs/PERFORMANCE_FINDINGS.md` ("48 ms of a 120 ms frame"), unmeasured here.
+- The opening cinematic is not confirmed to render. Upstream marks it
+  "very slow unless skipped".
+- No long session. No crash-free run of any length is claimed.
+
+## Quoted from upstream, not measured here
+
+| Source | Figure | Hardware |
+|---|---|---|
+| ScarlettPort README | 16–17 fps standing, 11–13 walking | RTX 3060 + Ryzen 5 5600X |
+| ScarlettPort README | 22 fps median | RX 9060 XT + Ryzen 7 7700X |
+| ScarlettPort README | a frame costs ~0.53 core-seconds, 0.16 of it the title's own code | as above |
+| AnyXboxX settings.rs | 8/6/4 → 19.6 fps median (p10 5.7); 12/8/6 → 23.8 (p10 11.9) | RTX 4070 SUPER + i7-13700KF |
+
+## The ceiling
+
+At 0.53 core-seconds per frame, 60 fps needs about 32 cores at perfect scaling.
+An 8-core CPU gives 0.53 / 8 = 66 ms, or about **15 fps**, and the 5700G is an
+APU with half the L3 cache of a 5700X on a workload that queries write-watch
+over 100,000 memory regions per sample. ScarlettPort's own stated goal is 30 fps
+and its status table still marks that as not reached.
+
+AMD FSR 3 frame generation requires DLSS upscaling, so it does not run on Radeon
+cards. An untested FSR 4 mode exists in the F1 menu.
+
+**If you are here for 60 fps, this profile will not give it to you and neither
+will any other.** What it is for: no memory saturation, no pipeline-compile
+freezes, and the worst frames made less bad.
+
+## Hardware
+
+Upstream's list, which this profile does not relax:
+
+- Windows 10/11 x64 (developed on Windows 11 build 26300)
+- A CPU with **AVX2** — most CPUs from 2013 on; pre-Haswell Intel and older
+  Xeons cannot run it at all
+- A Direct3D 12 GPU with **shader model 6.6 and mesh shaders**: RX 6000 or
+  newer for this profile, which assumes RDNA 2. 12 GB of card memory or more.
+- **32 GB of RAM, and RAM plus page file reaching at least 52 GB.** Upstream
+  calls running out of memory the most common crash, and this profile exists
+  largely because of it. On a 32 GB PC that means a page file of 20 GB or more;
+  `configure-pagefile.ps1` sets 48 GB, which also covers the 44.8 GB peak
+  measured here.
+- Enough free space on the cache disk for the sparse page pool. The launcher
+  leaves file-backed pages off under 24 GB free.
+- Your own copy. Nothing about any title ships here.
+
+## Software to install
+
+### 1. ScarlettPort — pick one of two paths
+
+**Path A, the release build.** Easiest, and this profile works with it.
+
+Download from [ScarlettPort releases](https://github.com/ZigZagBoi1/ScarlettPort/releases),
+check the hash against the release notes, and unzip:
+
+```powershell
+Get-FileHash .\ScarlettPort.exe -Algorithm SHA256
+```
+
+From v0.5.6 each release also carries a signed build attestation, which is
+stronger than a hash because it proves CI built it from public source:
+
+```powershell
+gh attestation verify .\ScarlettPort.exe --repo ZigZagBoi1/ScarlettPort
+```
+
+The release is not code-signed, so Windows and some antivirus products will warn
+about it. Upstream documents this and publishes VirusTotal results; download
+only from that Releases page, never from a mirror, a Discord or a video
+description.
+
+**What you give up on Path A:** `patches/0001` cannot be applied to a prebuilt
+binary, so the page pool stays on the Windows commit limit. Everything else in
+this profile still applies. If you have a large page file and 32 GB of RAM, that
+may well be enough.
+
+**Path B, build from source.** Required for `patches/0001`.
+
+| Tool | Why |
+|---|---|
+| [Rust via rustup](https://rustup.rs), MSVC target | builds the runtime. The engine pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use. |
+| Visual Studio Build Tools, "Desktop development with C++" workload, plus a Windows 10/11 SDK | the MSVC linker and the Windows headers |
+| Git | to apply the patch |
+| D3D12 Agility SDK 1.614.1 | **Windows 10 only.** `scripts\setup-scarlett.ps1` fetches it from NuGet into `engine\target\release\D3D12`. Recent Windows 11 has a new enough Direct3D 12 and does not need it. |
+
+If you use winget:
+
+```powershell
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Git.Git
+```
+
+Then:
+
+```powershell
+git clone https://github.com/ZigZagBoi1/ScarlettPort
+cd ScarlettPort
+git apply ..\wave64\patches\0001-file-backed-physical-pages-on-windows.patch
+.\scripts\setup-scarlett.ps1
+```
+
+`setup-scarlett.ps1` runs the documented build and does the Agility SDK step. To
+build by hand, this is the command from upstream's `docs/BUILDING.md`:
+
+```powershell
+cargo rustc --release -p scarlett --bin scarlett --features diagnostics --locked -- -C link-arg=/EXPORT:D3D12SDKVersion,DATA -C link-arg=/EXPORT:D3D12SDKPath,DATA
+```
+
+Two notes on that command, both checked in the source rather than assumed:
+
+- The two `/EXPORT` flags are **already emitted by `apps/scarlett/build.rs`**
+  (`cargo:rustc-link-arg-bins`), so a plain `cargo build --release -p scarlett`
+  produces a binary with both symbols. Passing them again is harmless.
+- `--features diagnostics` enables `SCARLETT_SHADER_LOOP_LIMIT`, `SCARLETT_AB`
+  and the replay path. This profile never sets the loop limit and does not use
+  A/B, so a build without the feature behaves identically for it. The
+  measurement switches `-Measure` turns on (`SCARLETT_FPS_LINE`,
+  `SCARLETT_CPU_LOG`) are **not** behind the feature.
+
+Changing the engine's features or sources changes the translator hash, which
+keys the shader cache. Build before you preload, not after, or you throw the
+preload away.
+
+### 2. This profile
+
+```powershell
+git clone https://github.com/cat-project-hat/wave64
+```
+
+No build step. Two PowerShell scripts, nothing compiled, nothing downloaded at
+run time.
+
+### 3. Nothing else
+
+No Vulkan runtime, no DXVK, no .NET, no Python, no Visual C++ redistributable,
+no DLSS or FidelityFX files. Frame generation needs AMD's FidelityFX DLLs, but
+it requires DLSS upscaling, so it does not run on Radeon at all — skip it.
+
+## Use
+
+```powershell
+# once, as Administrator, then reboot. Not optional.
+.\profile\configure-pagefile.ps1
+
+# build every known pipeline out of process, then stop. Takes a while.
+.\profile\launch-wave64.ps1 -Preload -NoLaunch
+
+# play
+.\profile\launch-wave64.ps1
+```
+
+Nothing is baked into the scripts. The runtime is found via `-ScarlettDir`, then
+`SCARLETT_DIR`, then the folder above this one, then a sibling `ScarlettPort`.
+Your copy is found via `-GameDir`, then `SCARLETT_GAME_DIR`, then `game_dir` in
+the runtime's `engine\scarlett.toml`, then a folder beside the runtime holding
+the title executable. If neither resolves, the script says so and stops.
+
+Other switches:
+
+| Switch | What it does |
+|---|---|
+| `-Measure` | frame line and CPU log, to see where a frame goes |
+| `-SeriesX` | Series X profile: more quality, more memory |
+| `-CacheDir <path>` | runtime cache location; keep it on your fastest disk |
+| `-ThinThreads <n>` | override the recording pool size, to A/B it |
+| `-SkipShaders` | skip shader translation |
+| `-SkipWarm` | skip the pipeline warm-up after translation |
+| `-NoMonitor` | do not write `logs\memory-*.csv` while playing |
+| `-NoFileBacked` | keep the page pool on the Windows page file |
+| `-FillTitle` | a CPU win upstream measures at ~30 ms of a 130 ms frame, with a documented stale-constant risk |
+| `-NoLook` | turn the image-correctness switches off; debugging only |
+| `-FastBoot` | skip logos and menus; testing only |
+| `-RayTracing` | enable the structure builder. It prints a warning and should stay off: upstream calls it broken. |
+
+### A note on `preload`
+
+`scarlett preload --all` runs `shaders` then `warm` over every pipeline in the
+runtime's own book, each in its own process. The result is retained by the D3D12
+and driver implicit shader cache, so the title does not stop to compile while
+you play. Progress is recorded in `warm-done.txt`, so it is resumable: stop it
+and the next run continues. `host-pipelines.bin` does **not** grow during this —
+that file is written by a run, not by `warm`, and watching it is how you
+convince yourself nothing is happening when it is.
+
+A driver or translator update invalidates the work. The book only ever contains
+pipelines the title has already asked for, so this is iterative: play further,
+the book grows, preload again. There is no catalogue of "all shaders" to build
+ahead of time.
+
+## Security and privacy
+
+- The scripts are PowerShell and readable end to end. Read them before running
+  them; they change a system setting (the page file) and need Administrator for
+  that one step only.
+- `configure-pagefile.ps1` writes the new page file setting **first**, verifies
+  it, and only then removes the others. The version this started from deleted
+  every page file before creating the new one and used a WMI call that returns a
+  generic failure on Windows 11 build 26300 — which left this machine with no
+  page file configured at all.
+- Nothing is downloaded, phoned home or uploaded. No telemetry.
+- The launcher writes logs under `logs\`, which `.gitignore` excludes: they
+  contain your paths and shader hashes derived from the title.
+- `-ExecutionPolicy Bypass` appears in the documented commands because these are
+  unsigned local scripts. If you would rather not, `Unblock-File` them and set
+  the policy for your user instead.
+
+## License
+
+GPL-3.0-or-later, inherited from the engine this profile configures and from the
+projects the settings were taken from. See `LICENSE` and the provenance table
+above. This repository contains no title code, assets or data, and no console
+SDK material.

@@ -1,0 +1,59 @@
+wave64 — an AMD-dedicated profile for the ScarlettPort runtime
+Copyright (C) 2026 the wave64 contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+                        -----------------------------
+
+NOTE TO THE MAINTAINER
+
+The canonical, unmodified text of the GNU General Public License version 3 must
+be appended below this line before the first release. Do not paraphrase it and
+do not retype it from memory: a licence is a legal document and an inexact copy
+is worse than none.
+
+Get it from either:
+
+  - https://www.gnu.org/licenses/gpl-3.0.txt
+  - GitHub: Add file -> Create new file -> name it LICENSE -> "Choose a license
+    template" -> GNU General Public License v3.0, which inserts the canonical
+    text for you.
+
+                        -----------------------------
+
+PROVENANCE
+
+This work is GPL-3.0-or-later because it configures, patches and borrows from
+GPL-3.0-or-later projects:
+
+  - ScarlettPort           github.com/ZigZagBoi1/ScarlettPort      GPL-3.0-or-later
+      The runtime this profile drives, and the source of the launcher this one
+      started from. Engine commit 75e38d2 (2026-11-30).
+  - VIctory                github.com/Marvisak/VIctory             GPL-3.0-or-later
+      The base ScarlettPort's engine descends from.
+  - VIctory-NVIDIA         github.com/trustno1-coder/VIctory-NVIDIA GPL-3.0-or-later
+      The rebase ScarlettPort's current engine is built on.
+  - AnyXboxX               github.com/LooperSalty/AnyXboxX         GPL-3.0-or-later
+      Source of the worker-pool sizes (BIG_POOLS, 12/8/6) and of the
+      measurement that justifies them.
+  - Vice-Tay               github.com/TaynanGT/Vice-Tay
+      AnyXboxX's own base, where those pool values originate.
+
+patches/0001-file-backed-physical-pages-on-windows.patch is a derivative of
+ScarlettPort's engine source and carries that project's GPL-3.0-or-later terms
+and copyright. It is reproduced here as a patch, not as a fork, and is intended
+for submission upstream.
+
+This repository contains no title code, assets or data, and no console SDK
+material.

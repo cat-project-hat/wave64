@@ -1,0 +1,631 @@
+# wave64 - an AMD-dedicated profile for the ScarlettPort runtime.
+# Tuned for RDNA 2 with 12 GB of card memory or more, and 32 GB of system RAM.
+#
+# Usage: .\launch-wave64.ps1 [-GameDir <folder>] [switches]
+#
+# Switches:
+#   -GameDir <path>      the folder holding the title executable (see below)
+#   -ScarlettDir <path>  the ScarlettPort checkout (see below)
+#   -CacheDir <path>     runtime cache; keep it on your fastest disk
+#   -Preload             build EVERY known pipeline before starting, out of the
+#                        game process. Long, resumable, and the single most
+#                        useful thing you can run. See "Preload" below.
+#   -NoLaunch            stop after the shader/preload step
+#   -Measure             frame line + CPU log, to see where a frame goes
+#   -SeriesX             Series X profile (more quality, more memory)
+#   -SkipShaders         skip shader translation
+#   -SkipWarm            skip the pipeline warm-up after translation
+#   -ThinThreads <n>     override the recording pool size, to A/B it
+#   -FillTitle           opt-in CPU win with a stale-constant risk (see below)
+#   -NoFileBacked        keep the page pool on the Windows page file
+#   -NoLook              turn the image-correctness switches OFF (debug only)
+#   -NoMonitor           do not write logs\memory-*.csv while playing
+#   -RayTracing          enable the structure builder (upstream calls it
+#                        broken; see the warning it prints)
+#   -FastBoot            skip logos and menus (testing only)
+#
+# ---------------------------------------------------------------------------
+# Why this profile exists
+# ---------------------------------------------------------------------------
+# From a run on the reference machine (Ryzen 7 5700G, RX 6900 XT, 32 GB):
+#
+#   process memory: 26634 MB private, 40750 MB committed
+#   the title's page pool (mapped, 1 GB and more) 3977 MB (0 MB in memory)
+#   the PC has 4645 MB free ... 2653 MB left to commit
+#   compile memory floors: physical_mb=1024 commit_mb=4096
+#   1402 host pipelines failed (608 compute; 443 graphics; 351 mesh) 0x8007000e
+#   draws dropped for pipelines not made yet frame=2351 draws=478 pipelines=248
+#
+# Those 1402 failures are NOT a VRAM problem. `scarlett_gpu::compilemem` starts
+# a driver compile only while free *commit* (RAM + page file) stays above
+# SCARLETT_COMMIT_FLOOR_MB (4096). Free commit fell to 2653 MB, so every compile
+# was refused, every pipeline came back 0x8007000E, and every draw that needed
+# one was dropped. That is why the picture stayed black and why text was
+# missing - not a rendering fault.
+#
+# Three levers, in order of effect:
+#   1. Raise the commit limit          -> configure-pagefile.ps1, then reboot
+#   2. Take the page pool out of it    -> SCARLETT_FILE_BACKED_PAGES=1
+#   3. Stop over-committing host RAM   -> a SCARLETT_TEXTURE_SOFT_MB that fires
+#
+# Settings corrected relative to the profile this started from:
+#   * Seven VICTORY_* variables did nothing: the engine reads SCARLETT_* only.
+#   * SCARLETT_TEXTURE_SOFT_MB caps *host RAM* copies of textures, not VRAM. At
+#     12288 it never triggered. The card budget is SCARLETT_VRAM_BUDGET_MB,
+#     which nothing set, so nothing capped the card.
+#   * SCARLETT_PIPELINE_WAIT_MS defaults to 500, not 0. Setting 8 cut the
+#     per-frame wait budget by 62x and dropped draws directly.
+#   * SCARLETT_SHADER_LOOP_LIMIT is a `diagnostics` switch defaulting to 2^20.
+#     Forcing a low value truncates every translated loop. Never set here.
+#   * SCARLETT_SAMPLED_EVICT and SCARLETT_LEVELS_ON_DEMAND were forced on;
+#     upstream's tuned table sets both to 0 after foliage flicker.
+#   * `scarlett run` does not apply the image settings `scarlett play` does.
+#     The ones that affect what you see are set below.
+
+param(
+    [switch]$SkipShaders,
+    [switch]$SkipWarm,
+    [switch]$SeriesX,
+    [switch]$RayTracing,
+    [switch]$FastBoot,
+    [switch]$NoLook,
+    [switch]$NoFileBacked,
+    [switch]$NoMonitor,
+    [switch]$Preload,
+    [switch]$NoLaunch,
+    [switch]$Measure,
+    [switch]$FillTitle,
+    [int]$ThinThreads = 0,
+    # The folder holding the title executable. Nothing about any title is kept
+    # in this repository: supply your own copy. Resolution order: this switch,
+    # then SCARLETT_GAME_DIR, then game_dir in the runtime's scarlett.toml,
+    # then a folder beside the runtime that holds the executable.
+    [string]$GameDir,
+    # The ScarlettPort checkout, the one holding engine\target\release.
+    # Resolution order: this switch, then SCARLETT_DIR, then the parent of this
+    # script's folder, then a sibling named ScarlettPort.
+    [string]$ScarlettDir,
+    [string]$CacheDir = 'C:\scarlett-cache'
+)
+$ErrorActionPreference = 'Stop'
+
+$Here    = Split-Path $MyInvocation.MyCommand.Path -Parent
+$Console = if ($SeriesX) { 'series-x' } else { 'series-s' }
+$Cache   = $CacheDir
+
+# -- Locate the runtime -----------------------------------------------------
+# This script lives in its own repository, not inside the runtime, so the
+# runtime has to be found rather than assumed.
+$EngineRel = 'engine\target\release\scarlett.exe'
+$Root = $ScarlettDir
+if (-not $Root) { $Root = $env:SCARLETT_DIR }
+if (-not $Root) {
+    foreach ($c in @((Split-Path $Here -Parent),
+                     (Join-Path (Split-Path (Split-Path $Here -Parent) -Parent) 'ScarlettPort'))) {
+        if ($c -and (Test-Path (Join-Path $c $EngineRel))) { $Root = $c; break }
+    }
+}
+if (-not $Root -or -not (Test-Path (Join-Path $Root $EngineRel))) {
+    throw "ScarlettPort not found. Pass -ScarlettDir <checkout holding $EngineRel> or set SCARLETT_DIR."
+}
+$vic = Join-Path $Root $EngineRel
+
+# -- Locate your own copy ---------------------------------------------------
+$TitleExe = 'game_scarlett_master.exe'
+$Game = $GameDir
+if (-not $Game) { $Game = $env:SCARLETT_GAME_DIR }
+if (-not $Game) {
+    $toml = Join-Path $Root 'engine\scarlett.toml'
+    if (Test-Path $toml) {
+        $m = Select-String -Path $toml -Pattern "^\s*game_dir\s*=\s*['`"](.+)['`"]" | Select-Object -First 1
+        if ($m) { $Game = $m.Matches[0].Groups[1].Value }
+    }
+}
+if (-not $Game) {
+    $Game = Get-ChildItem (Split-Path $Root -Parent) -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName $TitleExe) } |
+            Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $Game) {
+    throw "No copy found. Pass -GameDir <folder holding $TitleExe>, set SCARLETT_GAME_DIR, or put game_dir in the runtime's engine\scarlett.toml."
+}
+if (-not (Test-Path (Join-Path $Game $TitleExe))) { throw "$TitleExe not found in $Game" }
+
+# -- D3D12 Agility SDK ------------------------------------------------------
+$agility = Join-Path $Root 'engine\target\release\D3D12\D3D12Core.dll'
+if (-not (Test-Path $agility)) {
+    throw "D3D12Core.dll missing from engine\target\release\D3D12\. Run: scarlett get-d3d12"
+}
+
+# ===========================================================================
+# Preflight: the commit budget decides everything
+# ===========================================================================
+# A compile is refused as soon as (free commit - its estimated size) falls under
+# SCARLETT_COMMIT_FLOOR_MB. So measure the machine's real limit and size the
+# caches from it, instead of using fixed numbers.
+
+$os          = Get-CimInstance Win32_OperatingSystem
+$commitLimit = [int]($os.TotalVirtualMemorySize / 1024)   # MB: RAM + page file
+$ramMB       = [int]($os.TotalVisibleMemorySize / 1024)
+$pageMB      = $commitLimit - $ramMB
+$cacheDrive  = (Split-Path $Cache -Qualifier)
+$cFree       = [int]((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$cacheDrive'").FreeSpace / 1MB)
+
+Write-Host ""
+Write-Host "=== Memory budget ===" -ForegroundColor Green
+Write-Host ("RAM              {0,8} MB" -f $ramMB)
+Write-Host ("Page file        {0,8} MB" -f $pageMB)
+Write-Host ("Commit limit     {0,8} MB" -f $commitLimit)
+Write-Host ("Free on $cacheDrive       {0,8} MB" -f $cFree)
+
+# The layer committed 40750 MB at peak on the reference machine, and the compile
+# floor wants 4096 MB kept free on top of that, permanently.
+$needed = 40750 + 4096
+if ($commitLimit -lt $needed) {
+    Write-Host ""
+    Write-Warning ("Commit limit too low: {0} MB for a {1} MB peak." -f $commitLimit, $needed)
+    Write-Warning "This is what refuses pipeline compiles and leaves the picture black."
+    Write-Warning "Fix it once, as Administrator, then reboot:"
+    Write-Host   ("    powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $Here 'configure-pagefile.ps1')) -ForegroundColor Cyan
+    Write-Host ""
+}
+
+# Cap on host-RAM copies of textures, sized from the real commit limit. The
+# reference run held 4051 MB of them under a 12288 cap that therefore never
+# fired.
+$textureSoftMB =
+    if     ($commitLimit -ge 73728) { 8192 }   # >= 72 GB: a large fixed page file is in place
+    elseif ($commitLimit -ge 57344) { 6144 }   # >= 56 GB
+    elseif ($commitLimit -ge 45056) { 4096 }   # >= 44 GB
+    else                            { 2560 }   # default page file: keep it tight
+
+# Card budget, derived from the card rather than hardcoded. The reference run
+# held 13343 MB of a 14999 MB budget on a 16 GB card and the driver had nothing
+# left to build a pipeline with, so keep a reserve for the driver's own
+# allocations and for pipeline creation.
+#
+# Win32_VideoController.AdapterRAM is a signed 32-bit field and saturates at
+# 4095 MB, so a 16 GB card reads as 4 GB through it. The real figure is
+# qwMemorySize under the display-class key. Enumerating that key denies access
+# on the \Properties subkey, hence -ErrorAction SilentlyContinue, never Stop.
+function Get-CardMemoryMB {
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    $best = 0
+    Get-ChildItem $key -ErrorAction SilentlyContinue | ForEach-Object {
+        $qw = (Get-ItemProperty $_.PSPath -Name 'HardwareInformation.qwMemorySize' -ErrorAction SilentlyContinue).'HardwareInformation.qwMemorySize'
+        if ($qw) { $mb = [int]([uint64]$qw / 1MB); if ($mb -gt $best) { $best = $mb } }
+    }
+    if ($best -le 0) {
+        $ram = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+                Where-Object { $_.AdapterRAM } |
+                Measure-Object -Property AdapterRAM -Maximum).Maximum
+        if ($ram) { $best = [int]($ram / 1MB) }
+    }
+    return $best
+}
+
+$cardMB = Get-CardMemoryMB
+# Take 70 percent of the card. Two reasons for a fraction rather than a fixed
+# reserve: it scales from a 12 GB card to a 24 GB one, and the figure that
+# matters is how much the driver still has for pipeline creation, which grows
+# with the card.
+#
+# On the reference 16368 MB card the system offers this process a 14999 MB
+# budget, and the failing run sat at 13343 MB of it. 70 percent gives 11457 MB,
+# leaving about 3.5 GB of the system budget for the driver. With -RayTracing the
+# structure builder needs more of the card, so allow 80 percent and accept the
+# tighter margin.
+if ($cardMB -gt 0) {
+    $share = if ($RayTracing) { 0.80 } else { 0.70 }
+    $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
+    Write-Host ("Card memory      {0,8} MB" -f $cardMB)
+} else {
+    # Unknown card: let the engine use the system's own budget rather than
+    # guess a cap that could be wrong in either direction.
+    $vramBudgetMB = 0
+    Write-Warning "Card memory could not be read; leaving the card budget to the system."
+}
+
+Write-Host ("Texture RAM cap  {0,8} MB (SCARLETT_TEXTURE_SOFT_MB)" -f $textureSoftMB)
+if ($vramBudgetMB -gt 0) {
+    Write-Host ("Card budget      {0,8} MB (SCARLETT_VRAM_BUDGET_MB)" -f $vramBudgetMB)
+}
+
+# -- Paths ------------------------------------------------------------------
+$env:SCARLETT_GAME_DIR  = $Game
+$env:SCARLETT_CACHE_DIR = $Cache
+New-Item -ItemType Directory -Force $Cache | Out-Null
+
+# ===========================================================================
+# Keeping out of the commit limit
+# ===========================================================================
+# 1) The page pool, off the Windows commit charge.
+#
+# A SEC_RESERVE page-file section is charged to the commit limit as soon as it
+# is mapped, resident or not: the reference run had 3977 MB of pool mapped for
+# 0 MB actually in memory while only 2653 MB were left to commit. A section over
+# a sparse file is charged to the file instead, so the same pages cost disk
+# rather than commit, and the compiles go through.
+#
+# The mechanism was already in the engine but gated to Wine
+# (xmem.rs: `on_wine().then(|| PAGE_FILES.get())`). patches/0001 lifts the gate;
+# the setting stays opt-in behind this variable. The files are created under
+# <cache>\physical-pages, delete-on-close.
+if (-not $NoFileBacked) {
+    if ($cFree -lt 24576) {
+        Write-Warning ("Under 24 GB free on $cacheDrive ({0} MB): file-backed pages left off." -f $cFree)
+    } else {
+        $env:SCARLETT_FILE_BACKED_PAGES = '1'
+        Write-Host "Page pool        sparse files on $cacheDrive (off the Windows commit limit)" -ForegroundColor Cyan
+    }
+}
+
+# 2) Real caps on what the layer keeps in RAM.
+$env:SCARLETT_TEXTURE_SOFT_MB     = "$textureSoftMB"  # host copies of textures
+$env:SCARLETT_LOWSPEC_SNAPSHOT_MB = '256'             # default keeps 512 MB plus one oversized
+$env:SCARLETT_SNAPSHOT_POOL       = '256'             # default 1024
+$env:SCARLETT_IDLE_RECLAIM        = '1'               # give back idle lists and buffers
+$env:SCARLETT_ALLOCATOR_TRIM      = '1'               # retake command allocators
+$env:SCARLETT_MEM_SUBPAGE         = '1'               # fragment physical memory less
+$env:SCARLETT_REMAP_LAZY          = '1'               # defer remaps: lower peak
+$env:SCARLETT_BUDGET_PACK         = '1'
+$env:SCARLETT_SLOT_EVICT          = '1'               # give back unused texture slots
+
+# 3) An explicit card budget. Without it nothing caps the card: the texture
+#    queue, the card copies of buffers and the render-target reserve are all
+#    sized from this budget.
+if ($vramBudgetMB -gt 0) { $env:SCARLETT_VRAM_BUDGET_MB = "$vramBudgetMB" }
+# Empty texture blocks kept while the card has room. The engine clamps this to
+# 64, and 64 blocks are 4 GiB of card memory that Windows counts against the
+# PC's commit. 16 is 1 GiB.
+$env:SCARLETT_SPARE_BLOCKS        = '16'
+
+# ===========================================================================
+# Picture: what `scarlett play` applies and `scarlett run` does not
+# ===========================================================================
+# Most missing-geometry symptoms come from pipelines that were never built, not
+# from these. But these are the settings upstream settled on for the picture,
+# and the `run` path does not set them.
+if (-not $NoLook) {
+    $env:SCARLETT_BVH_MISS      = '1'   # rays miss every node while the builder is off
+    $env:SCARLETT_NAN_SCRUB     = '1'   # NaN/inf in written colours become 0
+    $env:SCARLETT_EARLY_DEPTH   = '1'   # pixel programs keep the console's early depth test
+    $env:SCARLETT_SAMPLED_MARKS = '1'
+    $env:SCARLETT_AMBIENT       = '0.8'
+    $env:SCARLETT_AMBIENT_AIR   = '1'
+    # Left out: the heap-defragmentation relocation compute and the heat-haze
+    # pass. The F1 menu labels the alternative "RUN (SLOWER, SMEARS)", so
+    # leaving them out is the tuned choice, not a workaround.
+    $env:SCARLETT_LEAVE_OUT     = '02384a60fda6f2d0,731a39171b568298'
+}
+
+# ===========================================================================
+# Stable preset
+# ===========================================================================
+$env:SCARLETT_OWN_UPSCALER        = '1'   # the title's own upscaler
+$env:SCARLETT_NO_WATCHDOG         = '1'   # avoids the crash on a first compile
+$env:SCARLETT_RELAY               = '2'
+$env:SCARLETT_TEXTURE_NO_WAIT     = '1'
+$env:SCARLETT_WIDE_BACK           = '1'
+$env:SCARLETT_CARD_REHASH_RUNS    = '1'
+$env:SCARLETT_JOIN_COPIES         = '1'
+$env:SCARLETT_INDIRECT_WINDOW     = '1'
+$env:SCARLETT_RELAY_COPY          = '1'
+$env:SCARLETT_CARD_STEPS          = '2'
+$env:SCARLETT_INDIRECT_BATCH      = '2'
+$env:SCARLETT_MAP_THREADS         = '1'
+$env:SCARLETT_CARD_AWAKE          = '1'
+$env:SCARLETT_SHOW_AFTER          = '1'
+$env:SCARLETT_THIN                = '1'
+$env:SCARLETT_UPLOAD_AHEAD        = '4'   # prefetch, to hide seek latency on a hard disk
+$env:SCARLETT_JOIN_PARTS          = '16'  # merge more reads (default 8)
+$env:SCARLETT_CARD_BUFFERS_MIN_KB = '64'
+$env:SCARLETT_TEXTURE_POOL        = '1'
+$env:SCARLETT_TEXTURE_CATCHUP     = '1'
+$env:SCARLETT_PRELUDE_UPLOADS     = '1'
+$env:SCARLETT_SHOW_NEW_LATER      = '1'
+$env:SCARLETT_TABLED_REREAD       = '1'
+$env:SCARLETT_PIPELINE_BOOK       = '1'   # pipelines made are written down, for `warm`
+
+# The last 12 switches of `scarlett play`'s table.
+# `play::offline_defaults()` applies them to `shaders`, `warm` and `preload` but
+# NOT to `run`, so the shaders were being built with 12 settings the run did not
+# have ("Made as play would ask for them: 12 of play's 48 switches set"). None is
+# in the KEYED list, so setting them does not invalidate the shader cache.
+$env:SCARLETT_HEAP_SYNC_FIRST     = '1'
+$env:SCARLETT_HEAP_SYNC_AT_SUBMIT = '1'
+$env:SCARLETT_SYNC_IN_PLACE       = '1'
+$env:SCARLETT_SYNC_FINE           = '1'
+$env:SCARLETT_SPANS_QUICK         = '1'
+$env:SCARLETT_PASSES_HOT          = '1'
+$env:SCARLETT_HELPER_PRIORITY     = '1'
+$env:SCARLETT_SOFT_VIEWS          = 'copies'
+$env:SCARLETT_WC_NO_BACK          = '1'
+$env:SCARLETT_WC_NO_BACK_MIN_KB   = '1024'
+$env:SCARLETT_TEXTURE_STAGE_MS    = '24'
+$env:SCARLETT_TEXSPK_PASS_MS      = '8'
+
+# Settings upstream's tuned table sets to 0 and the earlier profile forced to 1
+# (the textures they released made foliage flicker in play).
+$env:SCARLETT_SAMPLED_EVICT       = '0'
+$env:SCARLETT_LEVELS_ON_DEMAND    = '0'
+$env:SCARLETT_POOL_SMALL          = '0'
+$env:SCARLETT_RIPE_BLOCKS         = '0'
+$env:SCARLETT_QUEUE_HOST_TEXTURES = '0'
+
+# ===========================================================================
+# CPU: this is the ceiling, not the card
+# ===========================================================================
+# Upstream's README: "The processor is the limit, not the graphics card: a frame
+# costs about 0.53 core-seconds, 0.16 of it the game's own code." The remaining
+# 0.37 is the layer. On 8 cores, even spread perfectly, 0.53/8 = 66 ms, about
+# 15 fps. Upstream's stated goal is 30 and the best figure measured anywhere is
+# 22. So everything below is about reclaiming CPU time, not flattering the card.
+#
+# docs/PERFORMANCE_FINDINGS.md section 5, confidence HIGH: SCARLETT_RELAY_COPY=1
+# (which this profile sets) costs "48 ms of a 120 ms frame" waiting for seven
+# fetches on the drawing queue. The checker that makes a fetch trustworthy
+# beside later submissions is FETCH_CHECK, off by default, costing "3-4 ms for
+# 96 MB". That document asks in as many words for it to be added to the verified
+# preset or for its absence to be explained. It also catches torn constants, so
+# it is picture correctness as well.
+$env:SCARLETT_FETCH_CHECK         = '1'
+
+# ---------------------------------------------------------------------------
+# Worker pool sizes, taken from AnyXboxX (LooperSalty)
+# ---------------------------------------------------------------------------
+# AnyXboxX is the best-placed project in this space (~24 fps median at Full HD).
+# Its runtime descends from Vice-Tay as ScarlettPort's descends from
+# VIctory-NVIDIA: same family, same variable names modulo the prefix, and - what
+# matters here - the same defaults.
+#
+# AnyXboxX crates/anyxboxx/src/run/settings.rs, BIG_POOLS (from 16 logical
+# CPUs), measured 2026-11-27, same build, one run each, on an i7-13700KF:
+#      8/6/4  -> 19.6 fps median, 10th percentile  5.7
+#     12/8/6  -> 23.8 fps median, 10th percentile 11.9
+# "The landing pool sat full at x3.5-3.7 of 4 threads before, x4.4-5.2 of 6
+# after" - the landing pool was saturated, and it was the limiter.
+#
+# ScarlettPort's defaults are exactly that "before" configuration:
+#     THIN_THREADS  8        (list/thin.rs  unwrap_or(8))
+#     UNDER_THREADS 6        (land.rs       unwrap_or(6))
+#     LAND_THREADS  16/4 = 4 (land.rs       available_parallelism()/4, max 4)
+#
+# The gain is mostly in the 10th percentile (5.7 -> 11.9): the worst frames,
+# which is what you feel as stutter. None of the three is in the KEYED list.
+#
+# NOT verified on this profile. It is applied on the strength of their
+# measurement on a different CPU.
+$logicalCpus = [int]$env:NUMBER_OF_PROCESSORS
+if ($logicalCpus -ge 16) {
+    $env:SCARLETT_THIN_THREADS  = '12'
+    $env:SCARLETT_UNDER_THREADS = '8'
+    $env:SCARLETT_LAND_THREADS  = '6'
+    Write-Host ("Worker pools     12/8/6 (from AnyXboxX, {0} logical CPUs)" -f $logicalCpus) -ForegroundColor Cyan
+} else {
+    Write-Host ("Worker pools     engine defaults ({0} logical CPUs, under 16)" -f $logicalCpus) -ForegroundColor DarkGray
+}
+if ($ThinThreads -gt 0) { $env:SCARLETT_THIN_THREADS = "$ThinThreads" }
+
+# Opt-in, confidence MEDIUM, with a risk upstream states plainly: "some 30 ms of
+# a 130 ms frame (38 of the 40 waits named)". What can break, per the engine's
+# own comment: a constant a flight really writes can be read as it was before
+# that flight. Check the picture in new areas before keeping it.
+if ($FillTitle) { $env:SCARLETT_FILL_TITLE = '1' }
+
+# SCARLETT_WIDE_SPIN is deliberately left at 0. A helper is woken 95 times a
+# frame and spinning would remove that 50 us latency, but it burns CPU, and CPU
+# is the scarce resource here. Only A/B it while watching total CPU time, not
+# wall time.
+
+# Measurement. The frame line gives the per-part split, including
+# "submit: asking the write watch". Without it you are tuning blind.
+# Note: SCARLETT_GPU_TIMING forces late_stage()=0 and disables pipelining -
+# never use that one to compare frame times.
+if ($Measure) {
+    $env:SCARLETT_FPS_LINE      = '1'
+    $env:SCARLETT_CPU_LOG       = '1'
+    $env:SCARLETT_FRAME_SAMPLES = '240'
+    Write-Host "Measurement on   frame line + CPU log" -ForegroundColor Cyan
+}
+
+# -- RDNA 2 -----------------------------------------------------------------
+# Note on wave64: nothing is set here on purpose. This card reports
+# "host wave lanes min=32 max=64", so wave64 programs already translate
+# natively and SCARLETT_WAVE_WIDE would change nothing. The "64-lane programs
+# run as two 32-lane halves" penalty in upstream's notes is NVIDIA's.
+#
+# The old VICTORY_WAVE32_* and VICTORY_CAPPED_DYNAMIC have no SCARLETT_
+# equivalent taking the same value: SCARLETT_FIRSTLANE_OWN is a 0/1 switch, not
+# "approx", and SCARLETT_DYNAMIC_SLOTS counts slots, not bytes. Leaving them
+# unset keeps the console-faithful behaviour, which is the tested default.
+$env:SCARLETT_LATE_WAIT           = '3'   # late sync, avoids AMD pipeline stalls
+
+# -- Pipelines: give them time to be made -----------------------------------
+# Default is 500 ms per frame. The earlier value of 8 ms threw draws away before
+# a worker had finished. On a slow disk with slow driver compiles you want the
+# opposite.
+$env:SCARLETT_PIPELINE_WAIT_MS    = '750'
+$env:SCARLETT_PIPELINE_KEEP_FREE  = '2'   # keep 2 workers for draws that are waiting
+
+# -- Optional ---------------------------------------------------------------
+if ($RayTracing) {
+    Write-Warning "Ray tracing: upstream marks SCARLETT_BVH_BUILDER as 'still makes stray writes',"
+    Write-Warning "and the AMD-first fork that shipped it reported 1.1-1.3 fps. Expect faults."
+    $env:SCARLETT_BVH_BUILDER = '1'
+}
+if ($FastBoot) { $env:SCARLETT_FAST_BOOT = '1' }
+
+$pressFile = Join-Path $Root 'press.txt'
+$env:SCARLETT_PRESS_FILE = $pressFile
+Set-Content -Path $pressFile -Value '' -NoNewline
+
+$logs = Join-Path $Here 'logs'
+New-Item -ItemType Directory -Force $logs | Out-Null
+
+# ===========================================================================
+# Shader translation, invalidated when the cache-keying settings change
+# ===========================================================================
+# The shader cache keys on 46 KEYED switches plus the loop limit. This profile
+# changes several of them (BVH_MISS, NAN_SCRUB, SAMPLED_MARKS, EARLY_DEPTH), so
+# an old stamp is worthless: fingerprint the values that matter and rebuild when
+# the fingerprint moves.
+$keyed = @(
+    'SCARLETT_BVH_MISS','SCARLETT_NAN_SCRUB','SCARLETT_EARLY_DEPTH',
+    'SCARLETT_SAMPLED_MARKS','SCARLETT_BVH_BUILDER','SCARLETT_WAVE_WIDE',
+    'SCARLETT_FIRSTLANE_OWN','SCARLETT_HELPER_OWN','SCARLETT_LOOPS_WAVE',
+    'SCARLETT_LDS_FIRST_INIT','SCARLETT_LDS_INIT_HOIST','SCARLETT_HDR_CLAMP',
+    'SCARLETT_DEFRAG','SCARLETT_SHADER_LOOP_LIMIT','SCARLETT_SHADER_OPT'
+) | ForEach-Object { "$_=$([Environment]::GetEnvironmentVariable($_))" }
+$fingerprint = [BitConverter]::ToString(
+    [Security.Cryptography.SHA256]::Create().ComputeHash(
+        [Text.Encoding]::UTF8.GetBytes(($keyed -join "`n")))).Replace('-','').Substring(0,16)
+
+$stamp = Join-Path $logs 'shaders.done'
+$stale = $true
+if (Test-Path $stamp) {
+    $stale = -not ((Get-Content $stamp -Raw) -match [regex]::Escape($fingerprint))
+}
+
+if ($Preload) {
+    # `scarlett preload --all` runs `shaders` then `warm` over the whole book
+    # (known-pipelines.bin), each pipeline in its own process. The result is
+    # retained by the D3D12 and driver implicit shader cache, so the title does
+    # not stop to compile while you play. It happens here, in a process that is
+    # not carrying the title's ~20 GB, so the whole commit limit is available.
+    #
+    # `--all` and not `--used`: `--used` only rebuilds pipelines a run actually
+    # drew with, which is a small subset until you have played a long way.
+    #
+    # Resumable: stop it and the next run continues from warm-done.txt.
+    Write-Host ""
+    Write-Host "=== Preload: building every known pipeline ===" -ForegroundColor Green
+    $book = Join-Path $Cache 'pipelines\known-pipelines.bin'
+    $done = Join-Path $Cache 'pipelines\warm-done.txt'
+    if (Test-Path $book) {
+        Write-Host ("Book:            {0,8} MB (pipelines the title has asked for)" -f [int]((Get-Item $book).Length/1MB))
+    }
+    if (Test-Path $done) {
+        Write-Host ("Already made:    {0,8}    (warm-done.txt)" -f (Get-Content $done -ReadCount 0).Count)
+    }
+    Write-Host "This takes a while. Ctrl+C is safe: the next run resumes." -ForegroundColor Yellow
+    Write-Host "Watch warm-done.txt, not host-pipelines.bin - that file is written by a run, not by warm." -ForegroundColor DarkGray
+    Write-Host ""
+    $ErrorActionPreference = 'Continue'
+    & $vic preload --all
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) { Write-Warning "scarlett preload returned $code - not fatal, carrying on" }
+    $bad = Join-Path $Cache 'pipelines\warm-bad.txt'
+    if (Test-Path $done) {
+        Write-Host ("Made:            {0}" -f (Get-Content $done -ReadCount 0).Count) -ForegroundColor Green
+    }
+    if ((Test-Path $bad) -and (Get-Item $bad).Length -gt 0) {
+        Write-Warning ("Refused: {0} - see {1}" -f (Get-Content $bad -ReadCount 0).Count, $bad)
+    }
+    Set-Content -Path $stamp -Value "$(Get-Date -Format s) $fingerprint"
+}
+elseif (-not $SkipShaders -and $stale) {
+    if (Test-Path $stamp) {
+        Write-Host "The cache-keying settings changed: translating again." -ForegroundColor Yellow
+    }
+    Write-Host "Translating shaders. Do not close this window." -ForegroundColor Cyan
+    $ErrorActionPreference = 'Continue'
+    & $vic shaders $Game
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) { throw "scarlett shaders failed (exit $code)" }
+
+    if (-not $SkipWarm) {
+        Write-Host "Warming the recorded pipelines..." -ForegroundColor Cyan
+        $ErrorActionPreference = 'Continue'
+        & $vic warm
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -ne 0) { Write-Warning "scarlett warm failed (exit $code) - not fatal" }
+    }
+    Set-Content -Path $stamp -Value "$(Get-Date -Format s) $fingerprint"
+    Write-Host "Shaders done." -ForegroundColor Green
+}
+
+# ===========================================================================
+# Start
+# ===========================================================================
+if ($NoLaunch) {
+    Write-Host ""
+    Write-Host "-NoLaunch: stopping before the title starts." -ForegroundColor Cyan
+    exit 0
+}
+
+$exe = Join-Path $Game $TitleExe
+$log = Join-Path $logs ("run-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$csv = Join-Path $logs ("memory-{0}.csv" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+
+Write-Host ""
+Write-Host "=== wave64 ===" -ForegroundColor Green
+Write-Host ("Console profile  {0}" -f $Console) -ForegroundColor Cyan
+Write-Host ("Log              {0}" -f $log) -ForegroundColor DarkGray
+if (-not $NoMonitor) { Write-Host ("Memory           {0}" -f $csv) -ForegroundColor DarkGray }
+Write-Host ""
+
+# Sample free commit, because that is what decides whether a pipeline gets made.
+# Under SCARLETT_COMMIT_FLOOR_MB (4096) every compile is refused.
+$monitor = $null
+if (-not $NoMonitor) {
+    $monitor = Start-Job -ArgumentList $csv -ScriptBlock {
+        param($csv)
+        'time,free_commit_mb,free_ram_mb,title_private_mb,title_ws_mb' |
+            Out-File -FilePath $csv -Encoding utf8
+        while ($true) {
+            $o = Get-CimInstance Win32_OperatingSystem
+            $p = Get-Process -Name 'game_scarlett_master','scarlett' -ErrorAction SilentlyContinue |
+                 Measure-Object -Property PrivateMemorySize64, WorkingSet64 -Sum
+            $priv = [int](($p | Where-Object Property -eq 'PrivateMemorySize64').Sum / 1MB)
+            $ws   = [int](($p | Where-Object Property -eq 'WorkingSet64').Sum / 1MB)
+            ('{0},{1},{2},{3},{4}' -f (Get-Date -Format 'HH:mm:ss'),
+                [int]($o.FreeVirtualMemory / 1024), [int]($o.FreePhysicalMemory / 1024),
+                $priv, $ws) | Add-Content -Path $csv -Encoding utf8
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+
+# OS-level redirection, not `*> $log`. Two reasons, both verified:
+#  - `*>` writes UTF-16LE, so grep, `Select-String -Pattern` and every other
+#    reader match nothing and a full log reads as empty.
+#  - the runtime logs to stderr, and PowerShell 5.1 wraps each stderr line of a
+#    native executable in a NativeCommandError.
+# Start-Process writes both streams as UTF-8 with no wrapper.
+$errLog = $log -replace '\.log$', '.err.log'
+$proc = Start-Process -FilePath $vic `
+    -ArgumentList @('run', "`"$exe`"", '--execute', '--console', $Console) `
+    -RedirectStandardOutput $log -RedirectStandardError $errLog `
+    -NoNewWindow -PassThru -Wait
+$exitCode = $proc.ExitCode
+
+if ($monitor) { Stop-Job $monitor -ErrorAction SilentlyContinue; Remove-Job $monitor -Force -ErrorAction SilentlyContinue }
+
+# -- Verdict ----------------------------------------------------------------
+$failed = Select-String -Path @($log, $errLog) -Pattern 'host pipelines failed' -ErrorAction SilentlyContinue | Select-Object -Last 1
+if ($failed) {
+    Write-Host ""
+    Write-Warning $failed.Line.Trim()
+    if (-not $NoMonitor -and (Test-Path $csv)) {
+        $low = (Import-Csv $csv | Measure-Object -Property free_commit_mb -Minimum).Minimum
+        Write-Host ("Lowest free commit: {0} MB (compile floor: 4096 MB)" -f $low) -ForegroundColor Yellow
+        if ([int]$low -lt 4096) {
+            Write-Host "=> Commit is the limit, not the card. Enlarge the page file:" -ForegroundColor Yellow
+            Write-Host ("   powershell -ExecutionPolicy Bypass -File `"{0}`"" -f (Join-Path $Here 'configure-pagefile.ps1')) -ForegroundColor Cyan
+        } else {
+            Write-Host "=> Commit stayed above the floor, so this is not the memory wall. Look elsewhere." -ForegroundColor Yellow
+        }
+    }
+}
+
+if ($exitCode -ne 0) {
+    Write-Host ""
+    Write-Host ("Exited with code {0}. Last lines:" -f $exitCode) -ForegroundColor Yellow
+    Get-Content $errLog -Tail 30 -ErrorAction SilentlyContinue
+    Get-Content $log -Tail 10 -ErrorAction SilentlyContinue
+}
+exit $exitCode

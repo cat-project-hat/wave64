@@ -1,0 +1,111 @@
+name: release
+
+# Tag-driven. `git tag v0.1.0 && git push origin v0.1.0` publishes a release
+# whose archive holds the profile, the patch and the docs. Nothing is built
+# from a title and nothing is downloaded.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to package, without the leading v (dry run, no release)'
+        required: true
+
+# Least privilege: the job only needs to create a release on this repository.
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Work out the version
+        id: v
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Refuse to ship anything derived from a title
+        run: |
+          set -eu
+          # A release that carries a shader cache, a pipeline book or a title
+          # executable would be redistributing title code. Fail loudly instead.
+          bad=$(find . -path ./.git -prune -o \( \
+                  -name 'known-*.bin' -o \
+                  -name 'host-pipelines.bin' -o \
+                  -name 'warm-done.txt' -o \
+                  -name '*.xvd' -o -name '*.xvc' -o \
+                  -name 'game_scarlett_master.exe' \
+                \) -print)
+          if [ -n "$bad" ]; then
+            echo "Refusing to package title-derived files:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "No title-derived files present."
+
+      - name: Check the scripts parse
+        run: |
+          set -eu
+          # pwsh ships on the runner. Parse only: nothing is executed.
+          for f in profile/*.ps1; do
+            pwsh -NoProfile -Command "
+              \$errs = \$null
+              [void][System.Management.Automation.Language.Parser]::ParseFile('$f', [ref]\$null, [ref]\$errs)
+              if (\$errs) { \$errs | ForEach-Object { Write-Host \$_.Message }; exit 1 }
+              Write-Host '$f parses'"
+          done
+
+      - name: Check the patch applies to nothing unexpected
+        run: |
+          set -eu
+          # The patch must stay a single-file change to the engine's xmem module.
+          files=$(grep -c '^diff --git' patches/*.patch)
+          target=$(grep -c 'scarlett-hle/src/modules/xmem.rs' patches/*.patch)
+          echo "hunksets=$files target_mentions=$target"
+          test "$files" = "1"
+          test "$target" -ge 1
+
+      - name: Build the archive
+        run: |
+          set -eu
+          name="wave64-${{ steps.v.outputs.version }}"
+          mkdir -p "dist/$name"
+          cp -r profile patches README.md CHANGELOG.md LICENSE "dist/$name/"
+          (cd dist && zip -r "$name.zip" "$name" >/dev/null)
+          (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
+          ls -l dist
+
+      - name: Upload the archive as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave64-${{ steps.v.outputs.version }}
+          path: dist/*
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.sha256
+          body: |
+            Figures in the changelog marked *(here)* were measured on one
+            machine, one run each. Figures marked *(upstream)* are quoted from
+            another project on its own hardware. No frame rate in this release
+            was measured on this profile.
+
+            Read the README's "What is actually measured" section before
+            installing. ScarlettPort is installed separately; supply your own
+            copy of the title.
+          fail_on_unmatched_files: true

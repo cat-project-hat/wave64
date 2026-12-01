@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Anything derived from a title must never be committed.
+# ---------------------------------------------------------------------------
+# The runtime cache holds translated shaders and the pipeline book. Those are
+# derived works of the title: publishing them publishes title code, transformed.
+scarlett-cache/
+physical-pages/
+*/pipelines/
+known-pipelines.bin
+known-shaders.bin
+host-pipelines.bin
+warm-done.txt
+warm-bad.txt
+early-pipelines.txt
+slow-pipelines.txt
+
+# Dumps and title files, under any name.
+*.xvd
+*.xvc
+game_scarlett_master.exe
+dump/
+dumps/
+
+# ---------------------------------------------------------------------------
+# Session output: holds local paths and shader hashes.
+# ---------------------------------------------------------------------------
+logs/
+*.log
+memory-*.csv
+frames.csv
+press.txt
+shaders.done
+
+# ---------------------------------------------------------------------------
+# Build and editor noise
+# ---------------------------------------------------------------------------
+target/
+*.zip
+*.7z
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Local settings that may name your folders
+scarlett.toml
+scarlett-settings.txt
+.claude/settings.local.json

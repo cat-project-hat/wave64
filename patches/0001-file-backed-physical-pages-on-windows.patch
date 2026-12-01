@@ -1,0 +1,36 @@
+diff --git a/engine/crates/scarlett-hle/src/modules/xmem.rs b/engine/crates/scarlett-hle/src/modules/xmem.rs
+index 3270a6d..d30eba1 100644
+--- a/engine/crates/scarlett-hle/src/modules/xmem.rs
++++ b/engine/crates/scarlett-hle/src/modules/xmem.rs
+@@ -1281,10 +1281,27 @@ pub extern "system" fn XMemAllocatePhysicalPages(
+     let Some(size) = n.checked_mul(PAGE).filter(|&s| s > 0) else {
+         return 0;
+     };
+-    // The configured directory applies only under Wine. Native Windows
+-    // retains its existing pagefile sections even if it reads the same
+-    // cross-platform configuration.
+-    let dir = on_wine().then(|| PAGE_FILES.get()).flatten().map(PathBuf::as_path);
++    // The configured directory is honoured on Wine and on native Windows
++    // alike: the backing is chosen by configuration, not by the host.
++    //
++    // Why it is worth having on Windows: a `SEC_RESERVE` pagefile section's
++    // mapped pages are charged to the system commit limit (RAM + pagefile)
++    // whether or not they are resident. On a 32 GiB PC the title's page pool
++    // stood at 3,977 MB of commit with 0 MB in memory while the PC had
++    // 2,653 MB left to commit, which put free commit under
++    // `SCARLETT_COMMIT_FLOOR_MB` (4,096) and made `compilemem` refuse every
++    // driver compile: 1,402 pipelines failed with `E_OUTOFMEMORY`
++    // (0x8007000E) and their draws were dropped. A section over a sparse
++    // file is charged to the file, not to the commit limit, so the same
++    // pages cost disk instead of commit and the compiles are admitted.
++    //
++    // Opt-in both ways: `PAGE_FILES` is set only from
++    // `SCARLETT_FILE_BACKED_PAGES=1` or `[paths].physical_pages_dir`
++    // (`Config::prepare_page_files`), so an unconfigured run keeps the
++    // pagefile sections it had. Put the directory on a fast disk: these
++    // pages are the title's working set, and `native_gpu_importable` is
++    // false for them, so their views go through host copies.
++    let dir = PAGE_FILES.get().map(PathBuf::as_path);
+     let section = match Section::new(size, n, dir) {
+         Ok(section) => Arc::new(section),
+         Err(error) => {
