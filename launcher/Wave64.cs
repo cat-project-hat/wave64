@@ -21,6 +21,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Management;
 using System.Media;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -431,15 +432,43 @@ namespace Wave64
             var r = new Rectangle(lift, lift, Width - 1 - lift * 2, Height - 1 - lift * 2);
             int radius = Hero ? 14 : 10;
 
-            Color fill = !Enabled ? Palette.Strip
-                       : Hero ? (down ? Palette.AmdDeep : hot || Focused ? Color.FromArgb(255, 212, 24, 31) : Palette.Amd)
-                       : (down ? Palette.Tile : hot || Focused ? Palette.TileHot : Palette.Tile);
-            using (var b = new SolidBrush(fill))
-            using (var p = Draw.Round(r, radius)) g.FillPath(b, p);
+            // The hero is a dark tile with a red cast and a red edge, not a flat
+            // red block: on a console dashboard the big tile is artwork, and a
+            // slab of accent colour reads as a warning, not as the main action.
+            using (var p = Draw.Round(r, radius))
+            {
+                if (Hero && Enabled)
+                {
+                    var top = down ? Color.FromArgb(255, 52, 18, 21)
+                            : hot || Focused ? Color.FromArgb(255, 58, 21, 24)
+                            : Color.FromArgb(255, 42, 18, 20);
+                    using (var b = new LinearGradientBrush(
+                               new Rectangle(r.X, r.Y, r.Width, r.Height + 1),
+                               top, Palette.Tile, LinearGradientMode.Vertical))
+                        g.FillPath(b, p);
+                }
+                else
+                {
+                    Color fill = !Enabled ? Palette.Strip
+                               : down ? Palette.Tile
+                               : hot || Focused ? Palette.TileHot : Palette.Tile;
+                    using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                }
 
-            if (!Hero)
-                using (var pen = new Pen(Palette.Rule))
-                using (var p = Draw.Round(r, radius)) g.DrawPath(pen, p);
+                using (var pen = new Pen(Hero && Enabled ? Color.FromArgb(120, 237, 28, 36) : Palette.Rule))
+                    g.DrawPath(pen, p);
+            }
+
+            // The hero's red edge: the accent as a stripe, which is enough.
+            if (Hero && Enabled)
+                using (var clip = Draw.Round(r, radius))
+                {
+                    var old = g.Clip;
+                    g.SetClip(clip, CombineMode.Intersect);
+                    using (var b = new SolidBrush(Palette.Amd))
+                        g.FillRectangle(b, r.X, r.Y, 4, r.Height);
+                    g.Clip = old;
+                }
 
             // Selection ring, outside the tile, only on keyboard or pointer focus.
             if (Enabled && Focused)
@@ -447,50 +476,29 @@ namespace Wave64
                 using (var p = Draw.Round(Rectangle.Inflate(r, 3, 3), radius + 3))
                     g.DrawPath(pen, p);
 
-            int padX = Hero ? 26 : 16;
-            int y = Hero ? 24 : 14;
-            Color ink = !Enabled ? Palette.Faint : Hero ? Color.White : Palette.Ink;
+            int padX = Hero ? 22 : 15;
+            Color ink = !Enabled ? Palette.Faint : Palette.Ink;
+
+            // Content sits top-aligned with the subtitle pinned to the bottom,
+            // so a tile never has a void in the middle.
+            int y = r.Y + (Hero ? 22 : 14);
 
             if (Hero)
             {
-                Draw.Mark(g, r.X + padX + 22, r.Y + 44, 20, 2.4f, 23);
-                y = r.Y + 84;
+                Draw.Mark(g, r.X + padX + 20, y + 20, 19, 2.3f, 22);
+                y += 52;
             }
 
-            using (var f = new Font("Segoe UI", Hero ? 7.5f : 7.5f, FontStyle.Bold))
-            using (var b = new SolidBrush(Hero ? Color.FromArgb(200, 255, 255, 255) : Palette.Faint))
+            using (var f = new Font("Segoe UI Semibold", Hero ? 23f : 11.5f))
+            using (var b = new SolidBrush(ink))
             {
-                if (!string.IsNullOrEmpty(Figure) || Hero)
-                {
-                    g.DrawString(Title.ToUpperInvariant(), f, b, r.X + padX, Hero ? y : r.Y + y);
-                    y = (Hero ? y : r.Y + y) + (int)Math.Ceiling(f.GetHeight(g)) + 4;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(Figure))
-            {
-                using (var f = new Font("Segoe UI Semibold", Hero ? 26f : 20f))
-                using (var b = new SolidBrush(!Enabled ? Palette.Faint : Hero ? Color.White : FigureColor))
-                {
-                    g.DrawString(Figure, f, b, r.X + padX - 3, y);
-                    y += (int)Math.Ceiling(f.GetHeight(g)) + 6;
-                }
-            }
-            else
-            {
-                // An action tile: the name is the content, set in the middle.
-                using (var f = new Font("Segoe UI Semibold", Hero ? 22f : 11.5f))
-                using (var b = new SolidBrush(ink))
-                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                    g.DrawString(Title, f, b,
-                        new RectangleF(r.X + padX, r.Y, r.Width - padX * 2,
-                                       string.IsNullOrEmpty(Sub) ? r.Height : r.Height - 26), sf);
-                y = r.Bottom - 30;
+                g.DrawString(Title, f, b, r.X + padX - 2, y);
+                y += (int)Math.Ceiling(f.GetHeight(g)) + 6;
             }
 
             if (Meter >= 0)
             {
-                var track = new Rectangle(r.X + padX, y, r.Width - padX * 2, 6);
+                var track = new Rectangle(r.X + padX, y, r.Width - padX * 2, 5);
                 using (var b = new SolidBrush(Color.FromArgb(255, 8, 8, 8)))
                 using (var p = Draw.Round(track, 3)) g.FillPath(b, p);
                 int w = (int)Math.Round(track.Width * Math.Min(1.0, Math.Max(0.0, Meter)));
@@ -498,21 +506,21 @@ namespace Wave64
                     using (var b = new SolidBrush(MeterColor))
                     using (var p = Draw.Round(new Rectangle(track.X, track.Y, w, track.Height), 3))
                         g.FillPath(b, p);
-                y += 14;
             }
 
-            int left = r.Bottom - y - 10;
-            if (!string.IsNullOrEmpty(Sub) && left > 8)
-                using (var f = new Font("Segoe UI", Hero ? 9f : 8.25f))
-                using (var b = new SolidBrush(!Enabled ? Palette.Faint
-                                              : Hero ? Color.FromArgb(220, 255, 255, 255) : Palette.Dim))
+            if (!string.IsNullOrEmpty(Sub))
+                using (var f = new Font("Segoe UI", 8.25f))
+                using (var b = new SolidBrush(!Enabled ? Palette.Faint : Palette.Dim))
                 using (var sf = new StringFormat
                 {
                     Trimming = StringTrimming.EllipsisCharacter,
                     FormatFlags = StringFormatFlags.LineLimit,
                 })
+                {
+                    int h = (int)Math.Ceiling(f.GetHeight(g)) + 2;
                     g.DrawString(Sub, f, b,
-                        new RectangleF(r.X + padX, y, r.Width - padX * 2, left), sf);
+                        new RectangleF(r.X + padX, r.Bottom - h - 12, r.Width - padX * 2, h), sf);
+                }
         }
     }
 
@@ -615,8 +623,8 @@ namespace Wave64
             BackColor = Palette.Ground;
             ForeColor = Palette.Ink;
             Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(1000, 720);
-            MinimumSize = new Size(780, 600);
+            ClientSize = new Size(1020, 600);
+            MinimumSize = new Size(720, 520);
             StartPosition = FormStartPosition.CenterScreen;
             DoubleBuffered = true;
 
@@ -645,6 +653,23 @@ namespace Wave64
             Refresh2();
         }
 
+        // A light title bar over a dark window looks like a mistake. Windows 10
+        // 2004 and later honour this; older builds ignore it, which is fine.
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int on = 1;
+                if (DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(Handle, 19, ref on, sizeof(int));   // pre-20H1 name
+            }
+            catch { }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -661,59 +686,69 @@ namespace Wave64
             using (var b = new SolidBrush(Palette.Dim))
                 g.DrawString("AMD profile for the ScarlettPort runtime", f, b, 78, 50);
 
-            // The figures live in a strip, so they do not compete with the tiles.
-            int y = ClientSize.Height - 118;
+            // The figures live in a strip under the header, so they are read
+            // once and then stop competing with the tiles.
+            var strip = new Rectangle(24, HeaderH, ClientSize.Width - 48, StripH);
             using (var b = new SolidBrush(Palette.Strip))
-            using (var p = Draw.Round(new Rectangle(24, y, ClientSize.Width - 48, 34), 8))
-                g.FillPath(b, p);
+            using (var p = Draw.Round(strip, 8)) g.FillPath(b, p);
             using (var f = new Font("Segoe UI", 8.5f))
             using (var b = new SolidBrush(Palette.Dim))
-            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                g.DrawString(stripLeft, f, b, new RectangleF(40, y, ClientSize.Width - 80, 34), sf);
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center,
+                                               Trimming = StringTrimming.EllipsisCharacter,
+                                               FormatFlags = StringFormatFlags.NoWrap })
+                g.DrawString(stripLeft, f, b,
+                    new RectangleF(strip.X + 14, strip.Y, strip.Width * 0.62f, strip.Height), sf);
             using (var f = new Font("Segoe UI", 8.5f))
             using (var b = new SolidBrush(Palette.Faint))
-            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
-                g.DrawString(stripRight, f, b, new RectangleF(40, y, ClientSize.Width - 80, 34), sf);
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center,
+                                               Alignment = StringAlignment.Far,
+                                               Trimming = StringTrimming.EllipsisCharacter,
+                                               FormatFlags = StringFormatFlags.NoWrap })
+                g.DrawString(stripRight, f, b,
+                    new RectangleF(strip.X + strip.Width * 0.62f, strip.Y,
+                                   strip.Width * 0.38f - 14, strip.Height), sf);
         }
+
+        // The figures strip sits under the header; the tiles are sized to their
+        // content rather than stretched to fill the window, and the console only
+        // takes room once something has written to it.
+        const int HeaderH = 84, StripH = 30, TileH = 118, HeroH = 248;
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            int pad = 24, gap = 12, top = 92;
+            int pad = 24, gap = 12;
             int w = ClientSize.Width - pad * 2;
-            int consoleH = 150;
-            int gridH = ClientSize.Height - top - consoleH - 118 + 92 - gap;
-            if (gridH < 200) gridH = 200;
+            int top = HeaderH + StripH + 14;
 
-            // Narrow: one column of the hero above a 2x3 grid. Wide: the hero
-            // takes the left third and the grid fills the rest, 3 across.
-            bool narrow = ClientSize.Width < 820;
-            int cols = narrow ? 2 : 3;
-            int rowH = (gridH - gap) / 2;
+            bool narrow = ClientSize.Width < 860;
+            var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+            int bottom;
 
             if (narrow)
             {
-                int heroH = 120;
-                play.SetBounds(pad, top, w, heroH);
-                int gy = top + heroH + gap;
-                int tw = (w - gap) / 2, th = Math.Max(72, (gridH - heroH - gap * 3) / 3);
-                var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+                play.SetBounds(pad, top, w, 128);
+                int gy = top + 128 + gap;
+                int tw = (w - gap) / 2;
                 for (int i = 0; i < rest.Length; i++)
-                    rest[i].SetBounds(pad + (i % 2) * (tw + gap), gy + (i / 2) * (th + gap), tw, th);
+                    rest[i].SetBounds(pad + (i % 2) * (tw + gap), gy + (i / 2) * (TileH + gap), tw, TileH);
+                bottom = gy + 3 * (TileH + gap);
             }
             else
             {
-                int heroW = (w - gap * cols) / (cols + 1) + gap;
-                play.SetBounds(pad, top, heroW, gridH);
+                int heroW = (int)Math.Round(w * 0.30);
+                int heroH = TileH * 2 + gap;
+                play.SetBounds(pad, top, heroW, heroH);
                 int gx = pad + heroW + gap;
-                int gw = w - heroW - gap;
-                int tw = (gw - gap * 2) / 3;
-                var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+                int tw = (w - heroW - gap - gap * 2) / 3;
                 for (int i = 0; i < rest.Length; i++)
-                    rest[i].SetBounds(gx + (i % 3) * (tw + gap), top + (i / 3) * (rowH + gap), tw, rowH);
+                    rest[i].SetBounds(gx + (i % 3) * (tw + gap), top + (i / 3) * (TileH + gap), tw, TileH);
+                bottom = top + heroH + gap;
             }
 
-            output.SetBounds(pad, ClientSize.Height - consoleH + 34, w, consoleH - 34 - pad + 10);
+            int left = ClientSize.Height - bottom - pad;
+            output.Visible = output.TextLength > 0 && left > 60;
+            if (output.Visible) output.SetBounds(pad, bottom, w, left);
             Invalidate();
         }
 
@@ -869,7 +904,9 @@ namespace Wave64
         {
             if (line == null) return;
             if (output.InvokeRequired) { output.BeginInvoke((Action)(() => Append(line))); return; }
+            bool first = output.TextLength == 0;
             output.AppendText(line + Environment.NewLine);
+            if (first) OnResize(EventArgs.Empty);   // the console only takes room once it has something
         }
 
         // The page file is a system setting, so this one step asks for elevation
