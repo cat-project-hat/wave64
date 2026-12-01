@@ -386,6 +386,8 @@ Other switches:
 | `-ThinThreads <n>` | override the recording pool size, to A/B it |
 | `-KeepRamGb <n>` | minimum working set kept in RAM for the title, in GB. Default: half of installed RAM. 0 turns it off. See below. |
 | `-PipelineWaitMs <n>` | how long a frame may wait for a pipeline that is not built yet. Default: picked from whether a preload has been run. See below. |
+| `-Capture` | save PNGs of presented frames into `profile\logs\captures`, so the picture can be looked at rather than described. Needs a runtime built with `--features diagnostics`. |
+| `-CaptureWindow <spec>` | `<from>,<to>[,<every>]` seconds after the world's first heavy frame. Default `0,900,600`. A cutscene's shot lands at the same *time* in every run, not the same frame. |
 | `-SkipShaders` | skip shader translation |
 | `-SkipWarm` | skip the pipeline warm-up after translation |
 | `-NoMonitor` | do not write `logs\memory-*.csv` while playing |

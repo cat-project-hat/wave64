@@ -12,6 +12,8 @@
 #                        useful thing you can run. See "Preload" below.
 #   -NoLaunch            stop after the shader/preload step
 #   -Measure             frame line + CPU log, to see where a frame goes
+#   -Capture             save PNGs of presented frames into profileogsptures
+#   -CaptureWindow s     <from>,<to>[,<every>] seconds after the world starts
 #   -SeriesX             Series X profile (more quality, more memory)
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
@@ -94,7 +96,13 @@ param(
     # How long a frame may wait for a pipeline that is not built yet, in ms.
     # -1 picks from whether a preload has been run. This is the freeze/pop
     # trade-off: higher means freezes, lower means objects appear late.
-    [int]$PipelineWaitMs = -1
+    [int]$PipelineWaitMs = -1,
+    # Save PNGs of presented frames into profile\logs\captures, so the picture
+    # can be looked at rather than described. Needs a runtime built with
+    # --features diagnostics.
+    [switch]$Capture,
+    # <from>,<to>[,<every>] seconds after the world's first heavy frame.
+    [string]$CaptureWindow = '0,900,600'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -459,6 +467,22 @@ if ($Measure) {
     $env:SCARLETT_CPU_LOG       = '1'
     $env:SCARLETT_FRAME_SAMPLES = '240'
     Write-Host "Measurement on   frame line + CPU log" -ForegroundColor Cyan
+}
+
+# Frame captures, for checking the picture instead of describing it. The engine
+# writes half-size PNGs of presented frames; a cutscene's shot lands at the same
+# time in every run, not at the same frame, so the window is in seconds after
+# the world's first frame of 500 draws or more.
+#
+# Needs a runtime built with --features diagnostics: a plain build says so and
+# captures nothing. The release build has it.
+if ($Capture) {
+    $shots = Join-Path $logs 'captures'
+    New-Item -ItemType Directory -Force $shots | Out-Null
+    $env:SCARLETT_CAPTURE               = $shots
+    $env:SCARLETT_CAPTURE_WORLD         = '1'
+    $env:SCARLETT_CAPTURE_WORLD_SECONDS = $CaptureWindow
+    Write-Host ("Captures         {0}  (window {1} s)" -f $shots, $CaptureWindow) -ForegroundColor Cyan
 }
 
 # -- RDNA 2 -----------------------------------------------------------------
