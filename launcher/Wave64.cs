@@ -199,8 +199,10 @@ namespace Wave64
             var env = Environment.GetEnvironmentVariable("SCARLETT_CACHE_DIR");
             l.Cache = string.IsNullOrEmpty(env) ? @"C:\scarlett-cache" : env;
 
+            var picked = Settings.ScarlettDir;
+            if (HasRuntime(picked)) l.Runtime = picked;
             var dir = Environment.GetEnvironmentVariable("SCARLETT_DIR");
-            if (!string.IsNullOrEmpty(dir) && HasRuntime(dir)) l.Runtime = dir;
+            if (l.Runtime == null && !string.IsNullOrEmpty(dir) && HasRuntime(dir)) l.Runtime = dir;
             if (l.Runtime == null && l.Profile != null)
             {
                 var repo = Directory.GetParent(Path.GetDirectoryName(l.Profile)).FullName;
@@ -275,6 +277,32 @@ namespace Wave64
                         {
                             if (string.IsNullOrEmpty(value)) k.DeleteValue("GameDir", false);
                             else k.SetValue("GameDir", value);
+                        }
+                }
+                catch { }
+            }
+        }
+
+        public static string ScarlettDir
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key))
+                        return k == null ? null : k.GetValue("ScarlettDir") as string;
+                }
+                catch { return null; }
+            }
+            set
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key))
+                        if (k != null)
+                        {
+                            if (string.IsNullOrEmpty(value)) k.DeleteValue("ScarlettDir", false);
+                            else k.SetValue("ScarlettDir", value);
                         }
                 }
                 catch { }
@@ -625,6 +653,7 @@ namespace Wave64
         readonly XTile play    = new XTile { Hero = true, Title = "Play" };
         readonly XTile preload = new XTile { Title = "Build pipelines" };
         readonly XTile choose  = new XTile { Title = "Choose folder" };
+        readonly XTile runtime = new XTile { Title = "Choose runtime" };
         readonly XTile verify  = new XTile { Title = "Verify files" };
         readonly XTile pagef   = new XTile { Title = "Fix page file" };
         readonly XTile logs    = new XTile { Title = "Open logs" };
@@ -646,11 +675,12 @@ namespace Wave64
             DoubleBuffered = true;
             Icon = AppIcon.Load();
 
-            foreach (var t in new[] { play, preload, choose, verify, pagef, logs, refresh })
+            foreach (var t in new[] { play, runtime, choose, preload, verify, pagef, logs, refresh })
                 Controls.Add(t);
 
             play.Click    += (s, e) => Run("");
             preload.Click += (s, e) => Run("-Preload -NoLaunch");
+            runtime.Click += (s, e) => ChooseRuntime();
             choose.Click  += (s, e) => Choose();
             verify.Click  += (s, e) => Verify();
             pagef.Click   += (s, e) => Elevate();
@@ -740,7 +770,9 @@ namespace Wave64
             int top = HeaderH + StripH + 14;
 
             bool narrow = ClientSize.Width < 860;
-            var rest = new[] { preload, choose, verify, pagef, logs, refresh };
+            var rest = new[] { runtime, choose, preload, verify, pagef, logs, refresh };
+            int cols = narrow ? 2 : 4;
+            int rows = (int)Math.Ceiling(rest.Length / (double)cols);
             int bottom;
 
             if (narrow)
@@ -750,17 +782,19 @@ namespace Wave64
                 int tw = (w - gap) / 2;
                 for (int i = 0; i < rest.Length; i++)
                     rest[i].SetBounds(pad + (i % 2) * (tw + gap), gy + (i / 2) * (TileH + gap), tw, TileH);
-                bottom = gy + 3 * (TileH + gap);
+                bottom = gy + rows * (TileH + gap);
             }
             else
             {
-                int heroW = (int)Math.Round(w * 0.30);
-                int heroH = TileH * 2 + gap;
+                // The hero spans the grid's full height, so adding a tile grows
+                // both together instead of leaving a gap beside the hero.
+                int heroW = (int)Math.Round(w * 0.26);
+                int heroH = TileH * rows + gap * (rows - 1);
                 play.SetBounds(pad, top, heroW, heroH);
                 int gx = pad + heroW + gap;
-                int tw = (w - heroW - gap - gap * 2) / 3;
+                int tw = (w - heroW - gap - gap * (cols - 1)) / cols;
                 for (int i = 0; i < rest.Length; i++)
-                    rest[i].SetBounds(gx + (i % 3) * (tw + gap), top + (i / 3) * (TileH + gap), tw, TileH);
+                    rest[i].SetBounds(gx + (i % cols) * (tw + gap), top + (i / cols) * (TileH + gap), tw, TileH);
                 bottom = top + heroH + gap;
             }
 
@@ -777,11 +811,18 @@ namespace Wave64
             bool commitOk = status.CommitLimitMb >= Status.CommitWanted;
             bool ready = status.ProfileFound && status.RuntimeFound && layout.Game != null;
 
-            play.Sub = !status.ProfileFound ? "profile\\launch-wave64.ps1 not found next to this program"
-                     : !status.RuntimeFound ? "ScarlettPort not found. Set SCARLETT_DIR."
-                     : layout.Game == null  ? "Pick the folder holding your copy first"
+            // The hero says the next thing to do, in order, so a first run reads
+            // as a short checklist rather than an error.
+            play.Sub = !status.ProfileFound ? "profile\\launch-wave64.ps1 is missing beside this program"
+                     : !status.RuntimeFound ? "Step 1 of 3: choose your ScarlettPort folder"
+                     : layout.Game == null  ? "Step 2 of 3: choose the folder holding your copy"
+                     : status.PipelinesBuilt < 1000 ? "Step 3 of 3: build pipelines, or press Play and accept the stalls"
                      : running != null      ? "Running. Close the title to come back."
                      : "Series S profile  \u00b7  " + status.PipelinesBuilt.ToString("N0") + " pipelines ready";
+
+            runtime.Sub = layout.Runtime == null
+                ? "Not set \u2014 installed separately, see the README"
+                : Shorten(layout.Runtime, 30);
 
             preload.Sub = status.PipelinesBuilt > 0
                 ? status.PipelinesBuilt.ToString("N0") + " built, " +
@@ -795,6 +836,7 @@ namespace Wave64
 
             play.Enabled    = ready && running == null;
             preload.Enabled = ready && running == null;
+            runtime.Enabled = running == null;
             verify.Enabled  = status.RuntimeFound && layout.Game != null && running == null;
             choose.Enabled  = running == null;
 
@@ -814,6 +856,36 @@ namespace Wave64
         {
             if (string.IsNullOrEmpty(path) || path.Length <= max) return path ?? "";
             return path.Substring(0, 10) + "\u2026" + path.Substring(path.Length - (max - 11));
+        }
+
+        // ScarlettPort is installed separately: this profile configures its
+        // runtime, it does not contain one. Without a picker the only way to
+        // point at it was an environment variable, which is not something to
+        // put in front of someone who just downloaded a zip.
+        void ChooseRuntime()
+        {
+            using (var d = new FolderBrowserDialog())
+            {
+                d.Description = "Pick your ScarlettPort folder (the one holding engine\\target\\release\\scarlett.exe).";
+                d.ShowNewFolderButton = false;
+                if (layout.Runtime != null) d.SelectedPath = layout.Runtime;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+
+                var exe = Path.Combine(d.SelectedPath, @"engine\target\release\scarlett.exe");
+                if (!File.Exists(exe))
+                {
+                    MessageBox.Show(this,
+                        "That folder does not hold a built ScarlettPort runtime.\r\n\r\n" +
+                        d.SelectedPath + "\r\n\r\nExpected: engine\\target\\release\\scarlett.exe\r\n\r\n" +
+                        "Download a ScarlettPort release, or build it from source. The README has both.",
+                        "wave64", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                Settings.ScarlettDir = d.SelectedPath;
+                layout.Runtime = d.SelectedPath;
+                Append("runtime set to " + d.SelectedPath);
+                Refresh2();
+            }
         }
 
         void Choose()
