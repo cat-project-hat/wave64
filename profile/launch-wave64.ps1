@@ -477,7 +477,9 @@ if ($Measure) {
 # Needs a runtime built with --features diagnostics: a plain build says so and
 # captures nothing. The release build has it.
 if ($Capture) {
-    $shots = Join-Path $logs 'captures'
+    # $logs is set further down, so build the path from $Here rather than
+    # depending on statement order.
+    $shots = Join-Path $Here 'logs\captures'
     New-Item -ItemType Directory -Force $shots | Out-Null
     $env:SCARLETT_CAPTURE               = $shots
     $env:SCARLETT_CAPTURE_WORLD         = '1'
