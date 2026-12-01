@@ -90,7 +90,11 @@ param(
     [string]$CacheDir = 'C:\scarlett-cache',
     # Minimum working set kept in RAM for the title, in GB. -1 picks half of
     # installed RAM; 0 turns it off. See the block near the launch.
-    [int]$KeepRamGb = -1
+    [int]$KeepRamGb = -1,
+    # How long a frame may wait for a pipeline that is not built yet, in ms.
+    # -1 picks from whether a preload has been run. This is the freeze/pop
+    # trade-off: higher means freezes, lower means objects appear late.
+    [int]$PipelineWaitMs = -1
 )
 $ErrorActionPreference = 'Stop'
 
@@ -235,7 +239,16 @@ $cardMB = Get-CardMemoryMB
 # structure builder needs more of the card, so allow 80 percent and accept the
 # tighter margin.
 if ($cardMB -gt 0) {
-    $share = if ($RayTracing) { 0.80 } else { 0.70 }
+    # 70 percent while the driver still has to build pipelines in play, which
+    # needs card memory of its own. Once a preload has filled the library it
+    # builds far fewer, so the texture queue can have more: measured here, the
+    # queue sat at 10,538 MB of an 11,458 MB budget with 99 MB free in its
+    # blocks, which means textures were being let go and uploaded again, and
+    # every re-upload is a read from the disk the title lives on.
+    $warmed = 0
+    $wd = Join-Path $CacheDir 'pipelines\warm-done.txt'
+    if (Test-Path $wd) { $warmed = (Get-Content $wd -ReadCount 0).Count }
+    $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.78 } else { 0.70 }
     $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
     Write-Host ("Card memory      {0,8} MB" -f $cardMB)
 } else {
@@ -460,12 +473,49 @@ if ($Measure) {
 # unset keeps the console-faithful behaviour, which is the tested default.
 $env:SCARLETT_LATE_WAIT           = '3'   # late sync, avoids AMD pipeline stalls
 
-# -- Pipelines: give them time to be made -----------------------------------
-# Default is 500 ms per frame. The earlier value of 8 ms threw draws away before
-# a worker had finished. On a slow disk with slow driver compiles you want the
-# opposite.
-$env:SCARLETT_PIPELINE_WAIT_MS    = '750'
+# -- Pipelines: how long a frame may wait for one ---------------------------
+# This is the freeze/pop trade-off, and it is the single most visible setting
+# here. When a draw needs a pipeline that is not built yet, the frame waits up
+# to this long; past it, the draw is dropped and the object is missing for a
+# frame or two.
+#
+# Measured here while playing: 763 pipelines were built during play at
+# make_ms_each=307, with 8 workers. A 750 ms budget turns each of those into a
+# visible freeze. 8 ms, which the profile this started from used, drops draws
+# before a worker can finish. The engine's default is 500.
+#
+# So the right value depends on whether a preload has been run. With a warm
+# library almost every pipeline already exists and a short wait costs nothing;
+# without one, waiting is better than a half-empty picture.
+$doneFile = Join-Path $Cache 'pipelines\warm-done.txt'
+$bookFile = Join-Path $Cache 'pipelines\known-pipelines.bin'
+$warmCount = 0
+if (Test-Path $doneFile) { $warmCount = (Get-Content $doneFile -ReadCount 0).Count }
+$warmLibrary = $warmCount -gt 10000
+# The title writes down every pipeline it asks for (SCARLETT_PIPELINE_BOOK), so
+# a book newer than the preload's ledger means play found pipelines that were
+# never built ahead of time, and those are the ones costing frames.
+$newBook = (Test-Path $bookFile) -and (Test-Path $doneFile) -and
+           ((Get-Item $bookFile).LastWriteTime -gt (Get-Item $doneFile).LastWriteTime)
+
+if ($PipelineWaitMs -ge 0) {
+    $env:SCARLETT_PIPELINE_WAIT_MS = "$PipelineWaitMs"
+} elseif ($warmLibrary) {
+    $env:SCARLETT_PIPELINE_WAIT_MS = '200'
+} else {
+    $env:SCARLETT_PIPELINE_WAIT_MS = '750'
+}
 $env:SCARLETT_PIPELINE_KEEP_FREE  = '2'   # keep 2 workers for draws that are waiting
+
+Write-Host ("Pipeline wait   {0,8} ms ({1})" -f $env:SCARLETT_PIPELINE_WAIT_MS,
+    $(if ($PipelineWaitMs -ge 0) { "you asked" }
+      elseif ($warmLibrary) { "$($warmCount.ToString('N0')) prebuilt, so a short wait" }
+      else { "nothing prebuilt yet, so wait rather than drop" }))
+
+if ($warmLibrary -and $newBook) {
+    Write-Host "The pipeline book has grown since the last preload. Run -Preload again to build" -ForegroundColor Yellow
+    Write-Host "the new ones out of process, instead of paying for them in frames." -ForegroundColor Yellow
+}
 
 # -- Optional ---------------------------------------------------------------
 if ($RayTracing) {

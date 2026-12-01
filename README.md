@@ -311,6 +311,7 @@ Other switches:
 | `-CacheDir <path>` | runtime cache location; keep it on your fastest disk |
 | `-ThinThreads <n>` | override the recording pool size, to A/B it |
 | `-KeepRamGb <n>` | minimum working set kept in RAM for the title, in GB. Default: half of installed RAM. 0 turns it off. See below. |
+| `-PipelineWaitMs <n>` | how long a frame may wait for a pipeline that is not built yet. Default: picked from whether a preload has been run. See below. |
 | `-SkipShaders` | skip shader translation |
 | `-SkipWarm` | skip the pipeline warm-up after translation |
 | `-NoMonitor` | do not write `logs\memory-*.csv` while playing |
@@ -319,6 +320,38 @@ Other switches:
 | `-NoLook` | turn the image-correctness switches off; debugging only |
 | `-FastBoot` | skip logos and menus; testing only |
 | `-RayTracing` | enable the structure builder. It prints a warning and should stay off: upstream calls it broken. |
+
+### A note on freezes
+
+Measured while playing the open world: **763 pipelines were built during play,
+at `make_ms_each=307`**, on 8 workers, and 109 frames had draws dropped waiting
+for one. That is what a freeze is here — the frame waiting for the driver to
+compile a shader for scenery it has just reached.
+
+`SCARLETT_PIPELINE_WAIT_MS` is the freeze/pop trade-off, and the most visible
+setting in this profile. When a draw needs a pipeline that does not exist yet,
+the frame waits up to this long; past it the draw is dropped and the object is
+missing for a frame or two. 750 ms turns every one of those 763 builds into a
+visible stall. 8 ms, which the profile this started from used, drops draws
+before a worker can finish. The engine's default is 500.
+
+So the launcher picks it from the state of the library: **200 ms once a preload
+has been run** (almost every pipeline already exists, so waiting buys nothing),
+**750 ms when nothing is prebuilt** (a half-empty picture is worse). Override
+with `-PipelineWaitMs`.
+
+The real fix is not a wait value, it is building those pipelines out of
+process. The title writes down every pipeline it asks for, so playing further
+grows the book: here it went from 47.99 MB to 53.17 MB in one session. The
+launcher compares the book against the preload's ledger and says so when it has
+grown. Run `-Preload` again and those builds stop costing frames.
+
+The card budget follows the same logic. It is 70% of the card while the driver
+still has to build pipelines in play, which needs card memory of its own, and
+**78% once the library is warm**. Measured here, the texture queue sat at
+10,538 MB of an 11,458 MB budget with 99 MB free in its blocks: textures were
+being let go and uploaded again, and every re-upload is a read from the disk
+the title lives on.
 
 ### A note on keeping memory in RAM
 
