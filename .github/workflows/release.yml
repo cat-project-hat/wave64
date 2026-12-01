@@ -28,8 +28,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Windows PowerShell 5.1, the shell these scripts are written and tested
+      # against: no title-derived files, no leaked paths, every script parses,
+      # the patch stays a single-file engine change, and the README's switches
+      # match the launcher's parameters.
+      - name: Checks
+        shell: powershell
+        run: .\scripts\check.ps1
+
       - name: Build wave64.exe
-        shell: pwsh
+        shell: powershell
         run: .\launcher\build.ps1
 
       - name: Hand it to the packaging job
@@ -63,46 +71,22 @@ jobs:
             echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
           fi
 
+      # The checks run on the Windows job, where the shell is the same Windows
+      # PowerShell the scripts are written and tested against. This job only
+      # re-states the one rule that must hold for what is actually packaged.
       - name: Refuse to ship anything derived from a title
         run: |
           set -eu
-          # A release that carries a shader cache, a pipeline book or a title
-          # executable would be redistributing title code. Fail loudly instead.
           bad=$(find . -path ./.git -prune -o \( \
-                  -name 'known-*.bin' -o \
-                  -name 'host-pipelines.bin' -o \
-                  -name 'warm-done.txt' -o \
+                  -name 'known-*.bin' -o -name 'host-pipelines.bin' -o \
+                  -name 'warm-done.txt' -o -name 'warm-bad.txt' -o \
                   -name '*.xvd' -o -name '*.xvc' -o \
                   -name 'game_scarlett_master.exe' \
                 \) -print)
           if [ -n "$bad" ]; then
-            echo "Refusing to package title-derived files:"
-            echo "$bad"
-            exit 1
+            echo "Refusing to package title-derived files:"; echo "$bad"; exit 1
           fi
           echo "No title-derived files present."
-
-      - name: Check the scripts parse
-        run: |
-          set -eu
-          # pwsh ships on the runner. Parse only: nothing is executed.
-          for f in profile/*.ps1; do
-            pwsh -NoProfile -Command "
-              \$errs = \$null
-              [void][System.Management.Automation.Language.Parser]::ParseFile('$f', [ref]\$null, [ref]\$errs)
-              if (\$errs) { \$errs | ForEach-Object { Write-Host \$_.Message }; exit 1 }
-              Write-Host '$f parses'"
-          done
-
-      - name: Check the patch applies to nothing unexpected
-        run: |
-          set -eu
-          # The patch must stay a single-file change to the engine's xmem module.
-          files=$(grep -c '^diff --git' patches/*.patch)
-          target=$(grep -c 'scarlett-hle/src/modules/xmem.rs' patches/*.patch)
-          echo "hunksets=$files target_mentions=$target"
-          test "$files" = "1"
-          test "$target" -ge 1
 
       - name: Build the archive
         run: |
@@ -111,7 +95,7 @@ jobs:
           mkdir -p "dist/$name"
           cp -r profile patches README.md CHANGELOG.md LICENSE "dist/$name/"
           mkdir -p "dist/$name/launcher"
-          cp launcher/wave64.exe launcher/Wave64.cs launcher/build.ps1 "dist/$name/launcher/"
+          cp launcher/wave64.exe launcher/Wave64.cs launcher/build.ps1 launcher/make-icon.ps1 "dist/$name/launcher/"
           (cd dist && zip -r "$name.zip" "$name" >/dev/null)
           (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
           ls -l dist
