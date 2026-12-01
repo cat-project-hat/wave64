@@ -492,11 +492,24 @@ $bookFile = Join-Path $Cache 'pipelines\known-pipelines.bin'
 $warmCount = 0
 if (Test-Path $doneFile) { $warmCount = (Get-Content $doneFile -ReadCount 0).Count }
 $warmLibrary = $warmCount -gt 10000
-# The title writes down every pipeline it asks for (SCARLETT_PIPELINE_BOOK), so
-# a book newer than the preload's ledger means play found pipelines that were
-# never built ahead of time, and those are the ones costing frames.
-$newBook = (Test-Path $bookFile) -and (Test-Path $doneFile) -and
-           ((Get-Item $bookFile).LastWriteTime -gt (Get-Item $doneFile).LastWriteTime)
+# Has the book outgrown the last preload?
+#
+# Not by modification time: the title writes down every pipeline it asks for
+# (SCARLETT_PIPELINE_BOOK), so the book is touched on every run and a time
+# comparison says "it grew" after every single launch, including one straight
+# after a preload. Compare its size against the size recorded when the preload
+# finished, and only call it grown when the difference is worth a rebuild.
+$markFile = Join-Path $Cache 'pipelines\preloaded-book-size.txt'
+$newBook = $false
+if ((Test-Path $bookFile) -and (Test-Path $markFile)) {
+    $was = 0
+    [void][int64]::TryParse((Get-Content $markFile -Raw).Trim(), [ref]$was)
+    $now = (Get-Item $bookFile).Length
+    # A megabyte is roughly a thousand pipelines here, which at 307 ms each is
+    # five minutes of compiling that would otherwise happen inside frames.
+    $newBook = ($was -gt 0) -and (($now - $was) -gt 1MB)
+    if ($newBook) { $grownMB = [math]::Round(($now - $was) / 1MB, 1) }
+}
 
 if ($PipelineWaitMs -ge 0) {
     $env:SCARLETT_PIPELINE_WAIT_MS = "$PipelineWaitMs"
@@ -513,8 +526,8 @@ Write-Host ("Pipeline wait   {0,8} ms ({1})" -f $env:SCARLETT_PIPELINE_WAIT_MS,
       else { "nothing prebuilt yet, so wait rather than drop" }))
 
 if ($warmLibrary -and $newBook) {
-    Write-Host "The pipeline book has grown since the last preload. Run -Preload again to build" -ForegroundColor Yellow
-    Write-Host "the new ones out of process, instead of paying for them in frames." -ForegroundColor Yellow
+    Write-Host ("The pipeline book has grown {0} MB since the last preload. Run -Preload again" -f $grownMB) -ForegroundColor Yellow
+    Write-Host "to build those out of process, instead of paying for them in frames." -ForegroundColor Yellow
 }
 
 # -- Optional ---------------------------------------------------------------
@@ -591,6 +604,14 @@ if ($Preload) {
     }
     if ((Test-Path $bad) -and (Get-Item $bad).Length -gt 0) {
         Write-Warning ("Refused: {0} - see {1}" -f (Get-Content $bad -ReadCount 0).Count, $bad)
+    }
+    # Record the book's size now, so a later run can tell whether play has
+    # found pipelines this preload did not build. Comparing modification times
+    # would say yes after every single run, since the title writes the book as
+    # it plays.
+    if (Test-Path $book) {
+        Set-Content -Path (Join-Path $Cache 'pipelines\preloaded-book-size.txt') `
+                    -Value ((Get-Item $book).Length) -Encoding ascii
     }
     Set-Content -Path $stamp -Value "$(Get-Date -Format s) $fingerprint"
 }
