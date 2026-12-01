@@ -270,12 +270,27 @@ preload away.
 
 ### 2. This profile
 
+Take the archive from
+[releases](https://github.com/cat-project-hat/wave64/releases), check its hash
+against the `.sha256` beside it, and unzip. Or clone:
+
 ```powershell
 git clone https://github.com/cat-project-hat/wave64
 ```
 
-No build step. Two PowerShell scripts, nothing compiled, nothing downloaded at
-run time.
+The release carries `launcher\wave64.exe` prebuilt; from a clone, run
+`launcher\build.ps1` once. Nothing is downloaded at run time.
+
+**Run `wave64.exe` and it asks for what it needs, in order:** choose your
+ScarlettPort folder, choose the folder holding your copy, then build
+pipelines. Both choices are remembered per user. Everything the window does,
+the scripts do too, so neither is a black box.
+
+What the window cannot do for you is step 1 above — ScarlettPort is another
+project under its own licence and release cycle, and fetching someone else's
+binary on your behalf is not something this does. Nor can it skip the page
+file and its reboot, or the preload. A fresh download is not one click away
+from a good first run, and this README would rather say so.
 
 ### 3. Nothing else
 
