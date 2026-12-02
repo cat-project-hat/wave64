@@ -1,0 +1,183 @@
+# Measurements
+
+One page, numbers only. Every figure here came out of a run on the machine in
+[Measured on](README.md#measured-on); nothing is estimated, and where a figure
+is quoted from elsewhere it says so. The reasoning lives in the
+[README](README.md) — this file exists so a number can be linked to directly.
+
+Each section names the switch that produced it, so a reading can be repeated.
+
+## The streaming source
+
+The title streams from whichever drive it is installed on. Random 64 KiB reads,
+measured with the same test on both drives of this machine:
+
+| Drive | Throughput | IOPS |
+|---|---|---|
+| WD4003FZEX (7,200 rpm mechanical) | 8.0 MB/s | 128 |
+| ADATA LEGEND 800 (NVMe) | 97.9 MB/s | 1,566 |
+| Xbox Series X (quoted, not measured here) | ~2,400 MB/s | — |
+
+A 12× difference in IOPS is what a seek costs. The console never pays it.
+
+### Per-folder latency, world loaded
+
+From `-StreamLog`, grouped by the first two parts of each path. `ms/request` is
+start to done, which is the figure that separates the drives.
+
+| Read from | Drive | ms/request | Share of bytes |
+|---|---|---|---|
+| `data\ttdb` | NVMe | **2.55** | 59.3% |
+| `pack\story000` | NVMe | **0.94** | — |
+| `pack\core_bvh4` | NVMe | **1.61** | — |
+| `levels.rpf` | mechanical | **23.97** | 28.1% |
+| `packs.rpf` | mechanical | 22.60 | — |
+| `anim.rpf` | mechanical | 31.12 | — |
+| `navmeshes.rpf` | mechanical | 41.61 | — |
+| `audio.rpf` | mechanical | 51.28 | — |
+
+9.4× on the folder that carries 59.3% of the bytes. 86.60 GiB was moved to the
+NVMe behind directory junctions (`data` 56.82 GiB, `pack` 29.78 GiB, 67 files)
+with `scripts/stream-on-nvme.ps1`.
+
+`levels.rpf` is 70.92 GiB and stayed on the mechanical drive: there was no room
+for it. That is a hardware limit on this machine, not a software one.
+
+## Detiling on the graphics card
+
+`SCARLETT_GPU_DETILE`, on by default here, `-NoGpuDetile` to turn it off.
+
+| | Off | On |
+|---|---|---|
+| CPU cost a frame | 3.02–4.08 ms | **0.26 ms** detiling + 0.72 ms copying |
+| Textures a frame | 14.6–31.5 | 13.6 |
+| Dispatches on the card | 0 | 90 |
+| Refused | — | 0 |
+| Submitting thread | 63.5 ms | **56.5 ms** |
+
+## Frame time
+
+`-Measure`, without `-Capture`. Saving frames costs frame time, so a run that
+captures cannot measure one.
+
+| | |
+|---|---|
+| Frame rate | 7.1 to 16.7 fps |
+| Frame time | 60 to 141 ms |
+| **On the graphics card** | **0.1 to 9.4 ms** |
+| Preparing, on the CPU | 30 to 93 ms |
+| Copying back | 7 to 23 ms for 1.2–1.9 MB |
+| Draws a frame | 681 to 5,552 |
+
+The card is not the bottleneck and never was in any run here. At 1.6 MB, 21 ms
+of copying back is waiting, not bandwidth.
+
+### Page guards, the largest single cost
+
+Blocks of title memory made read-only each frame so writes to them can be
+noticed. Measured in the same run, with `SCARLETT_GUARD_HOT` off:
+
+| | |
+|---|---|
+| Blocks made read-only a frame | 493 |
+| Waiting for the guards | 23.7 ms |
+| Changing protections | 20.4 ms |
+| **Total** | **44.1 ms a frame** |
+
+`-GuardHot <ms>` leaves a block the title rewrites constantly open instead.
+The engine's own trade-off against it is that a resting block counts as written
+at every asking, so it is copied at each refresh that takes it. **Not yet
+measured in a comparable scene.**
+
+## Memory
+
+Run `20261202-234207`, while playing. Read from the process's own address space,
+not from Task Manager.
+
+| | |
+|---|---|
+| Private | 29,402 MB |
+| Committed | 51,348 MB |
+| Resident | 18,843 MB |
+| Physical RAM free | 1,006 MB |
+| Address regions | 104,908 |
+
+Where it sits:
+
+| | Private | Mapped |
+|---|---|---|
+| Console addresses (the title's own) | 4,830 MB | 10,950 MB |
+| **Host addresses** (the layer, the driver) | **24,388 MB** | 11,178 MB |
+
+So the console's own 13.5 GiB budget is not what fills RAM. The host side is.
+Of those 24 GB, the named buckets cover about 5 GB:
+
+| | |
+|---|---|
+| Host copies of title memory | 4,207 blocks, 4,639 MB |
+| Shader containers | 19,114, 188 MB |
+| Translated shaders | 3,243, 120 MB |
+
+The rest is the layer's heap and the driver's command memory, and it grows with
+host command lists: 2,459 of them at that point, climbing by about nine a second.
+
+`SCARLETT_TEXTURE_SOFT_MB` was 5,436 while the copies held 4,639 MB, so its
+sweep never fired — the log says so itself: *0 unmapped texture copies let go
+under host pressure (0 MB)*. `-LeanMemory` lowers the cap to two thirds and
+retakes command allocators after 5 s instead of 30. **Not yet measured for its
+effect on frame time**: a copy let go is a copy made again.
+
+## What did not pay
+
+Measurements that disproved a change are kept here, because a switch that does
+nothing is worth knowing about.
+
+### Sifting the front of the list
+
+`SCARLETT_FRONT_SIFT`. It was on by default for one release here, argued from
+the engine's own note. Then measured:
+
+| | Off | On |
+|---|---|---|
+| Sifting | 1.40 ms | 1.02 ms |
+| Copying on the threads | 9.31 ms | 12.51 ms |
+| Ranges asked ahead | **0** | **0** |
+
+The sift exists to lighten the asking ahead, and the asking ahead covers zero
+ranges here either way, so there was never any waste for it to remove. Turned
+back off, as upstream has it; `-FrontSift` repeats the measurement elsewhere.
+
+The copying figures are **not** a clean A/B — the second run had more refreshes
+in it (8,189 items against 7,863). Read them as no benefit found, not as a 3 ms
+cost.
+
+## Another runtime
+
+The same title under XCL instead of ScarlettPort:
+
+| | |
+|---|---|
+| Shaders translated | 26,400 of 26,503 (**99.6%**) |
+| Fallbacks | 432 in 14,200 |
+| Result | pipeline workers exited 1, run cancelled, `0x2` |
+| Image produced | none |
+
+Both fallback causes are wave64-related: *wave64 VS / PS in 32-lane waves: a
+read of lanes 32–63*, and *graphics v_writelane spill needs the HLSL path*.
+
+The failure is **not** diagnosed. XCL's own notes describe a `wait_for_memory`
+that holds a compile until 6 GB of commit is free, and `XCL_PIPELINE_THREADS`
+sets the worker count, which was 12 here — so the same commit wall is a
+candidate. Untested.
+
+## Corrections
+
+Figures published here and later found wrong, with what replaced them. They are
+listed rather than deleted.
+
+| Claimed | Actually |
+|---|---|
+| `levels.rpf` is never opened | It is opened, and is 28.1% of bytes read. The claim came from the error log's `file opened` lines, which do not cover every handle |
+| A 566 ms queue wait was worker starvation | All requests in one submitted batch share a timestamp, so the last one served shows the whole batch's drain time |
+| `SCARLETT_FRONT_SIFT` should be on | No benefit found; reverted to upstream's default |
+| `-CaptureWindow`'s third number is seconds | It is a frame count. `0,600,5` wrote 1,417 files and 2.5 GB during one session, and made that run's own frame figures unusable |

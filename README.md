@@ -12,7 +12,7 @@
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
   <a href="#how-the-pieces-fit">How it fits</a> &nbsp;·&nbsp;
-  <a href="#what-it-does-in-numbers">Results</a> &nbsp;·&nbsp;
+  <a href="MEASUREMENTS.md">Measurements</a> &nbsp;·&nbsp;
   <a href="#software-to-install">Install</a> &nbsp;·&nbsp;
   <a href="#use">Switches</a> &nbsp;·&nbsp;
   <a href="#the-ceiling">The ceiling</a> &nbsp;·&nbsp;
@@ -28,6 +28,13 @@ side: a profile and a launcher over the ScarlettPort runtime, plus one patch to
 its engine. Native wave64, a page pool that stays off the Windows commit limit,
 worker pools sized for the card, and a window that asks for what it needs
 instead of naming environment variables.
+
+**Every number in this repository comes from a run, and says which switch
+produced it.** They are collected on one page, [MEASUREMENTS.md](MEASUREMENTS.md),
+so a figure can be linked to and a reading repeated. That page also lists the
+switches that turned out to do nothing, and the four claims made here that were
+later found wrong — because a project in this space is worth no more than the
+figures it will let you check.
 
 > [!NOTE]
 > **Measured, not estimated.** Every figure below was taken on one machine.

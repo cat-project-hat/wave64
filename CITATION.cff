@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+title: "wave64: an AMD profile and launcher for running an Xbox Series title on Windows"
+message: >-
+  If you use the measurements or the switches worked out here, cite this
+  repository. MEASUREMENTS.md holds the figures with the switch that produced
+  each one, so a reading can be repeated rather than taken on trust.
+type: software
+abstract: >-
+  wave64 is a launch profile, a launcher and one engine patch over the
+  ScarlettPort runtime, aimed at AMD RDNA 2 and newer cards. It addresses two
+  independent ceilings on a PC that the console does not have: the Windows
+  commit limit, and physical RAM. It also carries measurements of where the
+  frame time and the memory actually go, including the ones that disproved its
+  own earlier changes.
+authors:
+  - name: "The wave64 contributors"
+repository-code: "https://github.com/cat-project-hat/wave64"
+license: GPL-3.0-or-later
+keywords:
+  - xbox-series-x
+  - compatibility-layer
+  - direct3d-12
+  - amd
+  - rdna2
+  - wave64
+  - directstorage
+  - gpu-detiling
+  - texture-streaming
+  - windows
