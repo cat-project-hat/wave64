@@ -401,11 +401,30 @@ of the two you are getting rather than letting you assume.
 |---|---|---|---|
 | **ScarlettPort** | `engine\target\release\scarlett.exe` | full | yes |
 | [XCL](https://github.com/xcl-dev/xcl) | `target\release\xcl.exe` | none | **no** |
-| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `artifacts\bin\FiveStar.Cli\release\fivestar.exe` | none | builds, **not run on a title** |
+| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `artifacts\bin\FiveStar.Cli\release\fivestar.exe` | none | boots and renders, **menus only** |
 
-Five Star was built here from source with .NET SDK 10.0.404, and its own
-`fivestar doctor` reads a Series X dump and names the title and version
-correctly. Its prerequisites are its own, not anything wave64 does, and after
+Five Star was built here from source with .NET SDK 10.0.404 and **it boots the
+title on this Radeon card.** It rendered the pre-game screens correctly at
+3840x2160 — text, sliders, button prompts, all of it — over 6,600 presents with
+**0 faults** and 244 warnings.
+
+What that is not is a frame-rate comparison. The run settled at a 33.3 ms mean
+interval, which is exactly 30 fps, because it never left the brightness
+calibration screen: that screen waits for a button press, and 30 fps is the
+title's own cap there. It is the same cap wave64 reports in menus. **Nothing
+here says anything about Five Star in the open world**, and until someone drives
+it past that screen nothing should be read into the 30.
+
+Of its 244 warnings, 25 are work actually skipped: 20 pipelines "not made within
+60.0 s of its first use", which is the same first-use compile cost wave64's
+preload exists to remove, and 5 ray-tracing stand-ins that need `--raytracing`.
+One program was refused outright by its translator —
+`UnsupportedProgramException: group of 128 threads holds several waves` — and 97
+warnings are wave64 notices (`native; program wave 64`), so it translates wave64
+natively on RDNA 2 as well. The loader exited 1 with no fault recorded and I
+have not established why.
+
+Its prerequisites are its own, not anything wave64 does, and after
 installing the [Microsoft PC GDK](https://github.com/microsoft/GDK) its `doctor`
 passes every check here but one:
 

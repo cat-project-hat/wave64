@@ -53,6 +53,16 @@ measured on the single machine described in the README; figures marked
   the hot 1.2 GiB of shaders and pipelines on the fast disk, which `--work`
   alone does not. Verified: 355,130 files moved, none failed, and `doctor` still
   reports every step done *(here)*.
+- Five Star boots the title on this Radeon card and renders the pre-game screens
+  correctly at 3840x2160 over 6,600 presents, 0 faults, 244 warnings. It is not a
+  frame-rate comparison: the run never left the brightness calibration screen,
+  which waits for a button press, so its 33.3 ms mean interval is the title's own
+  30 fps menu cap and says nothing about the open world. 25 of the warnings are
+  work skipped — 20 pipelines not built within 60 s of first use, 5 ray-tracing
+  stand-ins — one program was refused by its translator ("group of 128 threads
+  holds several waves"), and 97 warnings report `native; program wave 64`, so it
+  translates wave64 natively on RDNA 2 too. The loader exited 1 with no fault
+  recorded; why is not established *(here)*.
 
 ## 0.3.3 — 2026-12-02
 
