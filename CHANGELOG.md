@@ -4,6 +4,37 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.5 — 2026-12-02
+
+### Added
+
+- VIctory is detected and driven. Its command line is
+  `run <exe> --execute --console <model>`, the same shape as ScarlettPort's,
+  read from its own `clap` definition rather than guessed, so the existing
+  `exe` path runs it unchanged. No tuning: its switches are `VICTORY_*`, every
+  switch here is `SCARLETT_*`, and `scripts/check.ps1` fails if a `VICTORY_`
+  variable ever appears in this repository.
+
+### Changed
+
+- **Three of the four runtimes named here are no longer on GitHub.** Asked
+  GitHub directly on 2 December 2026: `ZigZagBoi1/ScarlettPort` **451**,
+  `LooperSalty/AnyXboxX` **451**, `ThatRecompDev/five-star-recomp` **404**;
+  `xcl-dev/xcl`, `brcly/TuxBox` and `ProjectLeonida/Mandy` answer 200. Take-Two
+  notices dated 1 December name the 451s. The dead links are removed rather
+  than repointed at mirrors, and the provenance entries in `NOTICE.md` stay:
+  GPL attribution does not lapse because a repository was taken down.
+- Path A (upstream prebuilt binary) is marked unavailable. The Releases page
+  and its API both answer 451, so there is nothing to download and the
+  documented `gh attestation verify` has no repository to check against — the
+  one guarantee that made an unsigned binary acceptable is gone. Says so
+  instead of leaving instructions that cannot be followed.
+- Answered "support AnyXboxX" by reading it: AnyXboxX is a 451, its live
+  continuation El1xr is GPL-3.0 but is a GUI launcher of its own (`El1xr.exe`,
+  `--tab` views, its own settings), so it is wave64's peer and not a runtime to
+  hand a folder to, and it carries a full VIctory copy in `third_party/`. What
+  wave64 drives instead is the engine both of them run.
+
 ## 0.3.4 — 2026-12-02
 
 ### Added

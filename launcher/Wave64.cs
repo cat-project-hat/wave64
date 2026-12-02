@@ -183,6 +183,13 @@ namespace Wave64
         public static readonly string[] Known =
         {
             @"ScarlettPort|engine\target\release\scarlett.exe",
+            // VIctory takes the same `run <exe> --execute --console` as
+            // ScarlettPort, read from its clap definition. AnyXboxX is gone
+            // (451) and its continuation El1xr is a launcher of its own, so
+            // this engine is what wave64 can actually drive of that family.
+            @"VIctory|target\release\victory.exe",
+            @"VIctory|third_party\victory\target\release\victory.exe",
+            @"VIctory|victory.exe",
             @"XCL|target\release\xcl.exe",
             @"XCL|xcl.exe",
             // Where `dotnet build -c Release` actually puts it: the repository

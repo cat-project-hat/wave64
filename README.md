@@ -400,8 +400,47 @@ of the two you are getting rather than letting you assume.
 | Runtime | Detected by | Tuning | Tested here |
 |---|---|---|---|
 | **ScarlettPort** | `engine\target\release\scarlett.exe` | full | yes |
+| VIctory | `target\release\victory.exe` | none | **no** |
 | [XCL](https://github.com/xcl-dev/xcl) | `target\release\xcl.exe` | none | **no** |
-| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `artifacts\bin\FiveStar.Cli\release\fivestar.exe` | none | boots and renders, **menus only** |
+| Five Star Recomp | `artifacts\bin\FiveStar.Cli\release\fivestar.exe` | none | boots and renders, **menus only** |
+
+> [!IMPORTANT]
+> **Checked 2 December 2026: three of those four are no longer on GitHub.**
+> Not from a tracker — from asking GitHub for each one.
+>
+> | repository | HTTP |
+> |---|---|
+> | `ZigZagBoi1/ScarlettPort` | **451**, unavailable for legal reasons |
+> | `LooperSalty/AnyXboxX` | **451** |
+> | `ThatRecompDev/five-star-recomp` | **404** |
+> | `xcl-dev/xcl` | 200 |
+> | `brcly/TuxBox` | 200 |
+> | `ProjectLeonida/Mandy` | 200 |
+>
+> GitHub's DMCA records carry Take-Two notices dated 1 December naming the 451s.
+> wave64 is a profile, a launcher and one patch — it contains none of those
+> projects' code and never did, which is why it is still served. But **its base
+> runtime is one of the 451s**, so the link that used to be here would send you
+> to a blocked page, and the Five Star link to a 404. Both are removed rather
+> than pointed at a mirror: a mirror of a repository under notice is the
+> notice's problem, not a fix, and this project will not send you to one. If
+> you already have a copy, wave64 detects it and works exactly as described.
+
+**"Make it work with AnyXboxX" — here is the honest answer.** AnyXboxX is one of
+the 451s. Its live continuation is [El1xr](https://github.com/kylepelham/El1xr)
+(GPL-3.0, a fork of AnyXboxX), and wave64 does **not** drive it, for two reasons
+found by reading it rather than assuming: its `El1xr.exe` is a GUI launcher with
+its own settings and `--tab` views, so it is wave64's peer and not a runtime to
+hand a folder to; and it carries a full VIctory copy in `third_party/`, which is
+exactly what wave64 refuses to do.
+
+What wave64 *can* drive is the engine underneath both of them. VIctory's own
+command line is `run <exe> --execute --console <model>` — read from its `clap`
+definition, not guessed — which is the same shape as ScarlettPort's, so the
+existing code path runs it unchanged. It gets the Windows-level work and no
+tuning: its switches are `VICTORY_*`, every switch in this profile is
+`SCARLETT_*`, and a repository check fails the build if a `VICTORY_` variable
+ever appears here.
 
 Five Star was built here from source with .NET SDK 10.0.404 and **it boots the
 title on this Radeon card.** It rendered the pre-game screens correctly at
@@ -541,17 +580,27 @@ check the hash against the release notes, and unzip:
 Get-FileHash .\ScarlettPort.exe -Algorithm SHA256
 ```
 
-From v0.5.6 each release also carries a signed build attestation, which is
+From v0.5.6 each release also carried a signed build attestation, which is
 stronger than a hash because it proves CI built it from public source:
 
 ```powershell
 gh attestation verify .\ScarlettPort.exe --repo ZigZagBoi1/ScarlettPort
 ```
 
+> [!WARNING]
+> **Path A no longer has a source.** As of 2 December 2026 the upstream
+> Releases page and its API both answer **451**, so there is nothing to
+> download and that `gh attestation verify` has no repository to check against.
+> Path A is therefore only for a file you already have, and its attestation can
+> no longer be verified. If you do not already have `ScarlettPort.exe`, use
+> Path B — build from a source checkout you already hold — or one of the
+> runtimes in the table above that is still served. **Do not** take the binary
+> from a mirror, a Discord or a video description: an unsigned executable from
+> an unverifiable source is exactly the thing the hash and the attestation above
+> existed to protect you from, and with the attestation gone nothing replaces it.
+
 The release is not code-signed, so Windows and some antivirus products will warn
-about it. Upstream documents this and publishes VirusTotal results; download
-only from that Releases page, never from a mirror, a Discord or a video
-description.
+about it. Upstream documented this and published VirusTotal results.
 
 **What you give up on Path A:** `patches/0001` cannot be applied to a prebuilt
 binary, so the page pool stays on the Windows commit limit. Everything else in

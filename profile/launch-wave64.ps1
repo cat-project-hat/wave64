@@ -135,6 +135,17 @@ $Cache   = $CacheDir
 $Runtimes = @(
     [pscustomobject]@{ Name = 'ScarlettPort'; Tuned = $true;  Form = 'exe'
                        Paths = @('engine\target\release\scarlett.exe') }
+    # VIctory takes `run <exe> --execute --console <model>`, the same shape as
+    # ScarlettPort, read from its own clap definition rather than guessed. So
+    # the 'exe' form drives it unchanged. It gets no tuning: its switches are
+    # VICTORY_*, ours are SCARLETT_*, and this profile sets none of theirs.
+    # This is also the honest answer to "support AnyXboxX": AnyXboxX itself is
+    # gone (HTTP 451), its live continuation El1xr is a GUI launcher of its own
+    # that wave64 cannot drive, but the engine both of them run is this one.
+    [pscustomobject]@{ Name = 'VIctory';      Tuned = $false; Form = 'exe'
+                       Paths = @('target\release\victory.exe',
+                                 'third_party\victory\target\release\victory.exe',
+                                 'victory.exe') }
     [pscustomobject]@{ Name = 'XCL';          Tuned = $false; Form = 'dir'
                        Paths = @('target\release\xcl.exe', 'xcl.exe') }
     [pscustomobject]@{ Name = 'Five Star Recomp'; Tuned = $false; Form = 'dir'
