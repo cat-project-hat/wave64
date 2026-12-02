@@ -165,6 +165,14 @@ scripts\stream-on-nvme.ps1 -GameDir D:\path\to\title -WhatIf
 It moves files and makes links. It does not read, copy or alter the contents of
 any game file.
 
+It leaves 40 GB free on the target and refuses the move otherwise. That number
+is not arbitrary: the profile keeps its cache on the same fast drive by default
+and switches the file-backed page pool **off** below 24 GB free there, and that
+pool is what keeps the title's pages off the Windows commit limit. Filling the
+drive past that point would trade a streaming problem for a commit problem —
+the problem this repository exists to solve. On the machine here, 169.1 GB free
+less 86.6 GB moved leaves 82.5 GB, so the pool stays on.
+
 ### Why not just load it all before a cutscene
 
 Because that is not what the console does, and doing it would trade one problem

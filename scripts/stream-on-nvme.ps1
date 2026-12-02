@@ -181,7 +181,14 @@ if (-not $todo) { Say ''; Say 'Nothing to move.'; return }
 $total = ($todo | Measure-Object Bytes -Sum).Sum
 $letter = (Split-Path $store -Qualifier).TrimEnd(':')
 $free = (Get-Volume -DriveLetter $letter).SizeRemaining
-$spare = 20GB  # leave the drive room to work
+# Room left on the drive afterwards. 40 GB, not an arbitrary round number:
+# launch-wave64.ps1 keeps its cache on the same fast drive by default and
+# leaves the file-backed page pool off below 24 GB free there, and that pool is
+# what keeps the title's pages off the Windows commit limit. Filling the drive
+# to the point where it switches off would trade a streaming problem for a
+# commit problem. 24 for the pool, the rest for the cache and the drive's own
+# room to work.
+$spare = 40GB
 
 Say 'To move:'
 foreach ($t in $todo) { Say ("  {0,-10} {1,8:N2} GiB  {2,8:N0} files" -f $t.Name, ($t.Bytes / 1GB), $t.Files) }
