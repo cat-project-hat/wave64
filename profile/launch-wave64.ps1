@@ -145,7 +145,25 @@ param(
     # byte, and that it handles linear and every mode without pipe or bank
     # XOR. A run here saw only LINEAR, 4KB_S and 64KB_D, all of which it
     # handles. Use this if a texture ever comes out wrong.
-    [switch]$NoGpuDetile
+    [switch]$NoGpuDetile,
+    # Leave a block the title writes again and again open for this many
+    # milliseconds instead of making it read-only after every refresh. Off
+    # unless given. The engine says 50 is the value it A/Bs with.
+    #
+    # Why it might help: a run here spent 19.8 ms a frame waiting for the
+    # guards and 15.9 ms changing protections, 35.7 ms of a 41.2 ms frame,
+    # with 334 blocks made read-only each frame -- inside the 321-1,017 the
+    # engine reports, where it also says nearly every such block is written
+    # again and faults.
+    #
+    # Why it is not on by default: a resting block counts as written at every
+    # asking, so it is copied at each refresh that takes it. That is the
+    # opposite trade from -NoFrontSift, which is on and sifts out refreshes
+    # known to copy nothing. The two pull against each other, and which wins
+    # here is a measurement, not a guess. Nothing is missed either way: the
+    # engine states a resting block is read-only again at the first asking
+    # after its rest.
+    [int]$GuardHot = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -612,6 +630,8 @@ if (-not $NoFrontSift) { $env:SCARLETT_FRONT_SIFT = '1' }
 # made the engine warns and detiles on the PC anyway, so the fallback is the
 # upstream behaviour.
 if (-not $NoGpuDetile) { $env:SCARLETT_GPU_DETILE = '1' }
+
+if ($GuardHot -gt 0) { $env:SCARLETT_GUARD_HOT = "$GuardHot" }
 $env:SCARLETT_PRELUDE_UPLOADS     = '1'
 $env:SCARLETT_SHOW_NEW_LATER      = '1'
 # Upstream's own comment calls leaving this off "a candidate of the flicker at
