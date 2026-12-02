@@ -1,4 +1,4 @@
-﻿# wave64 - an AMD-dedicated profile for the ScarlettPort runtime.
+# wave64 - an AMD-dedicated profile for the ScarlettPort runtime.
 # Tuned for RDNA 2 with 12 GB of card memory or more, and 32 GB of system RAM.
 #
 # Usage: .\launch-wave64.ps1 [-GameDir <folder>] [switches]
@@ -131,6 +131,41 @@ param(
     # Leave a submitted host list without one until the title resets it. A
     # memory candidate, off in the engine and unmeasured here.
     [switch]$ListLazy,
+
+    # Cut what the layer keeps in host RAM, at the cost of making some of it
+    # again. Measured on the reference machine while playing (run
+    # 20261202-234207), the process held 29,402 MB private of a 51,348 MB
+    # commitment, with 18,843 MB of it resident and 1,006 MB of physical RAM
+    # free. Where it sat:
+    #
+    #   at console addresses (the title's own)  4,830 MB private
+    #                                          10,950 MB mapped (file-backed)
+    #   at host addresses                      24,388 MB private
+    #                                          11,178 MB mapped
+    #
+    # So the title's own 13.5 GiB console budget is not the problem: the host
+    # side is, at 24 GB. Of that, the named buckets account for about 5 GB
+    # (host copies of title memory 4,207 blocks / 4,639 MB; shader containers
+    # 188 MB; translated shaders 120 MB). The rest is spread over 104,908
+    # regions, which is the layer's heap and the driver's command memory, and
+    # it grows with the number of host command lists: 2,459 of them at that
+    # point, climbing by about nine a second.
+    #
+    # Two things follow, and this switch does both:
+    #
+    #   1. SCARLETT_TEXTURE_SOFT_MB was 5,436 (a sixth of 32 GB) while the
+    #      copies sat at 4,639 MB, so the sweep never fired -- the log's own
+    #      "0 unmapped texture copies let go under host pressure (0 MB)".
+    #      A cap under what is actually held makes it let go of the copies
+    #      idle for seconds. It never refuses a new copy, so it cannot leave
+    #      a surface untextured the way SCARLETT_TEXTURE_BUDGET_MB can.
+    #   2. SCARLETT_ALLOCATOR_TRIM_S is 30 s. At nine lists a second, a
+    #      shorter age returns the driver's command memory sooner.
+    #
+    # Untested for its effect on frame time: letting a copy go means making
+    # it again later, which is host work. Measure both with -Measure before
+    # keeping it.
+    [switch]$LeanMemory,
     # Read a texture's memory for a refresh without the mapping lock. The
     # engine's fast path is epoch-guarded: it reads the change counter before
     # and after, bails out if it moved or if the read failed, leaves streamed
@@ -432,6 +467,9 @@ $byCommit =
 # the 8 GB the commit tier alone would allow.
 $byRam = [int]($ramMB / 6)
 $textureSoftMB = [Math]::Max(1536, [Math]::Min($byCommit, $byRam))
+# -LeanMemory: two thirds of that, so the sweep fires at all. The measured run
+# held 4,639 MB of copies under a 5,436 cap and let go of nothing.
+if ($LeanMemory) { $textureSoftMB = [Math]::Max(1536, [int]($textureSoftMB * 2 / 3)) }
 
 # Card budget, derived from the card rather than hardcoded. The reference run
 # held 13343 MB of a 14999 MB budget on a 16 GB card and the driver had nothing
@@ -585,6 +623,7 @@ if (-not $NoFileBacked) {
 }
 
 # 2) Real caps on what the layer keeps in RAM.
+if ($LeanMemory) { $env:SCARLETT_ALLOCATOR_TRIM_S = '5' }  # 30 by default; 5 is the engine's floor
 $env:SCARLETT_TEXTURE_SOFT_MB     = "$textureSoftMB"  # host copies of textures
 
 # On the low-RAM profile, let the engine give back buffers it made ahead when
