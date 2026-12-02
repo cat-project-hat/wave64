@@ -175,8 +175,29 @@ namespace Wave64
 
         static bool HasRuntime(string dir)
         {
-            try { return File.Exists(Path.Combine(dir, @"engine\target\release\scarlett.exe")); }
-            catch { return false; }
+            return RuntimeName(dir) != null;
+        }
+
+        // The same four the script knows. Only ScarlettPort carries the tuning;
+        // the others get the Windows-level work, which is not engine-specific.
+        public static readonly string[,] Known =
+        {
+            { "ScarlettPort",     @"engine\target\release\scarlett.exe" },
+            { "XCL",              @"target\release\xcl.exe" },
+            { "Five Star Recomp", @"fivestar.exe" },
+            { "TuxBox",           @"target\release\tuxbox.exe" },
+        };
+
+        public static string RuntimeName(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir)) return null;
+                for (int i = 0; i < Known.GetLength(0); i++)
+                    if (File.Exists(Path.Combine(dir, Known[i, 1]))) return Known[i, 0];
+                return null;
+            }
+            catch { return null; }
         }
 
         public static Paths Resolve()
@@ -1260,13 +1281,13 @@ namespace Wave64
         {
             using (var d = new FolderBrowserDialog())
             {
-                d.Description = "Pick your ScarlettPort folder (the one holding engine\\target\\release\\scarlett.exe).";
+                d.Description = "Pick your runtime folder: ScarlettPort, XCL, Five Star Recomp or TuxBox.";
                 d.ShowNewFolderButton = false;
                 if (layout.Runtime != null) d.SelectedPath = layout.Runtime;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
 
-                var exe = Path.Combine(d.SelectedPath, @"engine\target\release\scarlett.exe");
-                if (!File.Exists(exe))
+                var found = Paths.RuntimeName(d.SelectedPath);
+                if (found == null)
                 {
                     MessageBox.Show(this,
                         "That folder does not hold a built ScarlettPort runtime.\r\n\r\n" +
@@ -1277,7 +1298,7 @@ namespace Wave64
                 }
                 Settings.ScarlettDir = d.SelectedPath;
                 layout.Runtime = d.SelectedPath;
-                Append("runtime set to " + d.SelectedPath);
+                Append("runtime set to " + found + " at " + d.SelectedPath);
                 Refresh2();
             }
         }
