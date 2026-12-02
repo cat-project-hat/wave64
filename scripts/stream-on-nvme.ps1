@@ -151,16 +151,26 @@ if ($Undo) {
     foreach ($name in $Folders) {
         $link = Join-Path $GameDir $name
         $kept = Join-Path $store $name
-        switch (State $name) {
-            'here'    { Note "$name is already in the game folder."; continue }
-            'missing' {
-                if (Test-Path -LiteralPath $kept) {
-                    Warn "$name has no link in the game folder, but is in the store; moving it back."
-                } else {
-                    Note "$name is in neither place; nothing to do."; continue
-                }
+        # if/elseif, not switch: in PowerShell `continue` inside a switch
+        # continues the switch, not the loop around it, so every "nothing to
+        # do" case fell through to the check below and reported a folder that
+        # is plainly in the game folder as "linked, but the store has nothing".
+        $state = State $name
+        if ($state -eq 'here') {
+            Note "$name is already in the game folder."
+            continue
+        }
+        if ($state -eq 'file') {
+            Warn "$name is a file, not a folder; left alone."
+            continue
+        }
+        if ($state -eq 'missing') {
+            if (Test-Path -LiteralPath $kept) {
+                Warn "$name has no link in the game folder, but is in the store; moving it back."
+            } else {
+                Note "$name is in neither place; nothing to do."
+                continue
             }
-            'file'    { Warn "$name is a file, not a folder; left alone."; continue }
         }
         if (-not (Test-Path -LiteralPath $kept)) { Bad "$name is linked, but the store has nothing. Left alone."; continue }
 
@@ -185,12 +195,31 @@ if ($Undo) {
             Remove-Item -LiteralPath $kept -Force
         } else {
             Move-Tree $kept $link
-            Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction SilentlyContinue
+            # -ErrorAction SilentlyContinue hides the message but still fails
+            # the cmdlet, which leaves the script's exit code at 1 after a run
+            # that worked. The emptied folder is not worth an error either way,
+            # so make it terminating and swallow it.
+            try { Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction Stop } catch { }
         }
         Say "  done    $name"
     }
+    # Clear the store away if nothing is left in it. Moving a tree can leave
+    # empty directories behind, so an emptied store is not an empty one: walk
+    # it, and only remove what holds no file at all. The store's parent (the
+    # scarlett-stream folder this script made) goes too once it is empty, so a
+    # drive this script filled is left as it was found.
     if (-not $WhatIf -and (Test-Path -LiteralPath $store)) {
-        if (-not (Get-ChildItem -LiteralPath $store -Force)) { Remove-Item -LiteralPath $store -Force }
+        $left = @(Get-ChildItem -LiteralPath $store -Recurse -File -Force -ErrorAction SilentlyContinue)
+        if ($left.Count -eq 0) {
+            try { Remove-Item -LiteralPath $store -Recurse -Force -ErrorAction Stop } catch { }
+            $parent = Split-Path $store -Parent
+            if ((Test-Path -LiteralPath $parent) -and
+                -not (Get-ChildItem -LiteralPath $parent -Force -ErrorAction SilentlyContinue)) {
+                try { Remove-Item -LiteralPath $parent -Force -ErrorAction Stop } catch { }
+            }
+        } else {
+            Warn ("$($left.Count) file(s) are still in $store. Left alone.")
+        }
     }
     Say ''
     Say 'Back as it was.'
