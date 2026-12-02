@@ -245,6 +245,20 @@ $warmed = 0
 $warmDone = Join-Path $CacheDir 'pipelines\warm-done.txt'
 if (Test-Path $warmDone) { $warmed = (Get-Content $warmDone -ReadCount 0).Count }
 
+# Which card this is. Nothing below is gated on it; this exists to say what
+# has been tested and what has not, rather than to imply support.
+function Get-CardVendor {
+    try {
+        $ids = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+               Where-Object { $_.PNPDeviceID } | ForEach-Object { $_.PNPDeviceID }
+        if ($ids -match 'VEN_1002') { return 'AMD' }
+        if ($ids -match 'VEN_10DE') { return 'NVIDIA' }
+        if ($ids -match 'VEN_8086') { return 'Intel' }
+    } catch { }
+    return 'unknown'
+}
+$vendor = Get-CardVendor
+
 $cardMB = Get-CardMemoryMB
 # Take 70 percent of the card. Two reasons for a fraction rather than a fixed
 # reserve: it scales from a 12 GB card to a 24 GB one, and the figure that
@@ -277,7 +291,7 @@ if ($cardMB -gt 0) {
     # from the disk the title lives on.
     $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.85 } else { 0.70 }
     $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
-    Write-Host ("Card memory      {0,8} MB" -f $cardMB)
+    Write-Host ("Card memory      {0,8} MB  ({1})" -f $cardMB, $vendor)
 } else {
     # Unknown card: let the engine use the system's own budget rather than
     # guess a cap that could be wrong in either direction.
@@ -288,6 +302,33 @@ if ($cardMB -gt 0) {
 Write-Host ("Texture RAM cap  {0,8} MB (SCARLETT_TEXTURE_SOFT_MB)" -f $textureSoftMB)
 if ($vramBudgetMB -gt 0) {
     Write-Host ("Card budget      {0,8} MB (SCARLETT_VRAM_BUDGET_MB)" -f $vramBudgetMB)
+}
+
+# ---------------------------------------------------------------------------
+# On a card that is not AMD
+# ---------------------------------------------------------------------------
+# Nothing in this profile is gated on the vendor, and nothing in the engine
+# gates these switches on it either. The memory work is about Windows: the
+# commit limit, the page pool, host texture copies, the working set. The pool
+# sizes were measured by AnyXboxX on an i7-13700KF with an RTX 4070 SUPER. The
+# wave32 fallback turns itself on when the card reports 32 lanes.
+#
+# So this very likely runs. It has not been run here, on anything.
+#
+# What an NVIDIA card has that this profile leaves unused: DLSS upscaling, and
+# FSR 3 frame generation, which needs DLSS on and therefore does not work on
+# Radeon at all. SCARLETT_OWN_UPSCALER=1 below picks the title's own upscaler,
+# which is the right choice without DLSS and probably the wrong one with it.
+if ($vendor -ne 'AMD' -and $vendor -ne 'unknown') {
+    Write-Host ""
+    Write-Warning ("This profile has only ever been run on AMD. Your card is {0}." -f $vendor)
+    Write-Warning "Nothing here is AMD-gated, so it should work, but no figure in this"
+    Write-Warning "repository was measured on your hardware."
+    if ($vendor -eq 'NVIDIA') {
+        Write-Warning "Not used here: DLSS, and FSR 3 frame generation which needs it."
+        Write-Warning "See `scarlett play --dlss quality --framegen 2 --fg-type fsr`."
+    }
+    Write-Host ""
 }
 
 # -- Paths ------------------------------------------------------------------
@@ -527,7 +568,10 @@ if ($Capture) {
 # equivalent taking the same value: SCARLETT_FIRSTLANE_OWN is a 0/1 switch, not
 # "approx", and SCARLETT_DYNAMIC_SLOTS counts slots, not bytes. Leaving them
 # unset keeps the console-faithful behaviour, which is the tested default.
-$env:SCARLETT_LATE_WAIT           = '3'   # late sync, avoids AMD pipeline stalls
+# Late sync. Nothing in the engine gates this on the card's vendor, so the
+# claim it carried here ("avoids AMD pipeline stalls") was unsupported and is
+# withdrawn. SCARLETT_RELAY=2 alone already selects stage 3; this is explicit.
+$env:SCARLETT_LATE_WAIT           = '3'
 
 # -- Pipelines: how long a frame may wait for one ---------------------------
 # This is the freeze/pop trade-off, and it is the single most visible setting

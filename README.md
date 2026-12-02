@@ -287,6 +287,30 @@ cards. An untested FSR 4 mode exists in the F1 menu.
 will any other.** What it is for: no memory saturation, no pipeline-compile
 freezes, and the worst frames made less bad.
 
+## Does this work on NVIDIA?
+
+**Probably, and it has never been tried.** Both halves of that matter.
+
+Nothing in this profile is gated on the card's vendor, and nothing in the
+engine gates these switches on it either. The memory work is about Windows —
+the commit limit, the page pool, host texture copies, the working set — and
+not about the card at all. The worker-pool sizes were measured by AnyXboxX on
+an i7-13700KF with an **RTX 4070 SUPER**. The wave32 fallback turns itself on
+when a card reports 32 lanes, which is what the name here refers to: RDNA 2
+runs a 64-lane program in one pass where a 32-lane card needs two.
+
+So the launcher does not refuse a GeForce. It names the vendor it found, says
+this has only been run on AMD, and names what it is leaving unused rather than
+pretending to be complete:
+
+- **DLSS upscaling.** `SCARLETT_OWN_UPSCALER=1` picks the title's own
+  upscaler, which is right without DLSS and probably wrong with it.
+- **FSR 3 frame generation**, which needs DLSS on and therefore does not run
+  on Radeon at all. On NVIDIA it doubles the frames shown.
+
+If you have one and try it, the figures that would be worth sending are the
+same three used throughout: median, 10th percentile, and frames over 100 ms.
+
 ## Hardware
 
 Upstream's list, which this profile does not relax. The table under
