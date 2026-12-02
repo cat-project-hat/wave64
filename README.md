@@ -29,6 +29,21 @@ its engine. Native wave64, a page pool that stays off the Windows commit limit,
 worker pools sized for the card, and a window that asks for what it needs
 instead of naming environment variables.
 
+### One piece of this is useful without the rest
+
+[`scripts/stream-on-nvme.ps1`](scripts/README.md#stream-on-nvmeps1--move-a-games-hot-folders-to-a-fast-drive)
+is not specific to this project or to any one game. If a game of 100 GB or more
+sits on a mechanical drive because the SSD is too small, it moves only the
+folders that are read during play onto the fast drive and links them back with
+NTFS junctions, so the game, its launcher and its updater still see one folder
+in one place. It verifies counts and byte sums before removing anything, and
+`-Undo` reverses it.
+
+That was the single biggest cause of the stutter here: **128 IOPS on the
+mechanical drive against 1,566 on the NVMe**, and the folder carrying 59.3% of
+reads went from 23.97 ms a request to 2.55 ms. The other three scripts are
+documented in [scripts/README.md](scripts/README.md).
+
 **Every number in this repository comes from a run, and says which switch
 produced it.** They are collected on one page, [MEASUREMENTS.md](MEASUREMENTS.md),
 so a figure can be linked to and a reading repeated. That page also lists the
