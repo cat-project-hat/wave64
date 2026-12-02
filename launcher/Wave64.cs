@@ -409,7 +409,7 @@ namespace Wave64
         {
             return new Options
             {
-                SeriesX        = Settings.Flag("SeriesX", false),
+                SeriesX        = Settings.Flag("SeriesX", true),
                 Measure        = Settings.Flag("Measure", false),
                 Capture        = Settings.Flag("Capture", false),
                 RayTracing     = Settings.Flag("RayTracing", false),
@@ -433,7 +433,7 @@ namespace Wave64
 
         public void Save()
         {
-            Settings.Flag("SeriesX", SeriesX, false);
+            Settings.Flag("SeriesX", SeriesX, true);
             Settings.Flag("Measure", Measure, false);
             Settings.Flag("Capture", Capture, false);
             Settings.Flag("RayTracing", RayTracing, false);
@@ -459,7 +459,7 @@ namespace Wave64
         public string Switches()
         {
             var a = new List<string>();
-            if (SeriesX)      a.Add("-SeriesX");
+            if (!SeriesX)     a.Add("-SeriesS");
             if (Measure)      a.Add("-Measure");
             if (RayTracing)   a.Add("-RayTracing");
             if (FastBoot)     a.Add("-FastBoot");
@@ -872,7 +872,7 @@ namespace Wave64
             Controls.Add(body);
 
             Head("Picture");
-            Check("Series X profile", "More quality and more memory. Series S renders 1280x720 inside.",
+            Check("Series X profile", "On. The title picks its resolution and its memory budgets by the console it is told it is on, so this is not cosmetic: as a Series S it is given 7,776 MiB in one range instead of 10 GiB GPU-optimal plus 3.5 GiB standard, renders 1280x720 inside, and streams harder to stay inside that budget — which is what makes scenery arrive late. A run here was committing 25.1 GB as a Series S against a commit limit of 81.8 GB, so the roughly 6 GB more has room. Turn it off on a machine with a small pagefile.",
                   () => o.SeriesX, v => o.SeriesX = v);
             Check("Picture fixes", "The settings upstream settled on for the picture, which `scarlett run` does not apply by itself. Off is for debugging only.",
                   () => o.Look, v => o.Look = v);

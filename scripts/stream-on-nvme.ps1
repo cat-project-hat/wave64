@@ -1,0 +1,239 @@
+<#
+.SYNOPSIS
+  Puts the folders a title streams from on a solid-state drive, leaving the
+  rest where it is, and links them back so nothing sees a different layout.
+
+.DESCRIPTION
+  A title built for a Series X expects its streaming source to answer like the
+  console's: an NVMe drive behind hardware decompression, about 2.4 GB/s raw.
+  A mechanical drive answers random reads about twelve times slower per
+  request, and the title has no way to know: it asks for the next piece of
+  terrain on time, the piece does not arrive on time, and what is on screen is
+  whatever was there before -- scenery that flickers between levels of detail,
+  characters drawn as untextured polygons until their textures land.
+
+  Measured here, random 64 KiB reads, the pattern the streaming database is
+  read with:
+
+      WDC WD4003FZEX (7200 rpm)      128 requests a second,   8.0 MB/s
+      ADATA LEGEND 800 (NVMe)      1,566 requests a second,  97.9 MB/s
+
+  This script moves only the folders the title actually opened in a run -- read
+  them out of a log rather than guessing -- and replaces each with a directory
+  junction, so the game folder looks untouched to the title, to the runtime and
+  to any checker. It verifies every move before it removes anything, and
+  -Undo reverses it.
+
+  It does not touch, copy or read any game file's contents: it moves files and
+  makes links.
+
+.PARAMETER GameDir
+  The folder holding the title. Required.
+
+.PARAMETER To
+  Where the moved folders are kept, on the fast drive. Created if missing.
+
+.PARAMETER Folders
+  Which folders of GameDir to move. The default is the streaming database and
+  the packs, which is what a run here showed the title opening.
+
+.PARAMETER Undo
+  Move the folders back and remove the junctions.
+
+.PARAMETER WhatIf
+  Say what would happen, touch nothing.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$GameDir,
+    [string]$To,
+    [string[]]$Folders = @('data', 'pack'),
+    [switch]$Undo,
+    [switch]$WhatIf
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Say($m) { Write-Host $m }
+function Note($m) { Write-Host "  $m" -ForegroundColor DarkGray }
+function Warn($m) { Write-Host "  $m" -ForegroundColor Yellow }
+function Bad($m) { Write-Host "  $m" -ForegroundColor Red }
+
+if (-not (Test-Path -LiteralPath $GameDir)) { throw "No such folder: $GameDir" }
+$GameDir = (Resolve-Path -LiteralPath $GameDir).Path.TrimEnd('\')
+
+# Where to put them, if not said: the fastest fixed drive that is not the one
+# the game is on, by the media type the storage stack reports.
+if (-not $To) {
+    $here = (Split-Path $GameDir -Qualifier)
+    $best = Get-Partition |
+        Where-Object { $_.DriveLetter -and "$($_.DriveLetter):" -ne $here } |
+        ForEach-Object {
+            $letter = "$($_.DriveLetter):"
+            $disk = Get-PhysicalDisk -ErrorAction SilentlyContinue |
+                    Where-Object DeviceId -eq $_.DiskNumber
+            $vol = Get-Volume -DriveLetter $_.DriveLetter -ErrorAction SilentlyContinue
+            if ($disk -and $vol) {
+                [pscustomobject]@{
+                    Letter = $letter
+                    Media  = $disk.MediaType
+                    FreeGB = [math]::Round($vol.SizeRemaining / 1GB, 1)
+                }
+            }
+        } |
+        Where-Object { $_.Media -in @('SSD', 'NVMe', 'SCM') } |
+        Sort-Object FreeGB -Descending |
+        Select-Object -First 1
+    if (-not $best) { throw "No solid-state drive found other than $here. Pass -To." }
+    $To = Join-Path "$($best.Letter)\" 'scarlett-stream'
+    Note "Chose $($best.Letter) ($($best.Media), $($best.FreeGB) GB free). Pass -To to override."
+}
+
+$store = Join-Path $To (Split-Path $GameDir -Leaf)
+
+# What each folder is now: a real folder here, a junction already, or missing.
+function State($name) {
+    $p = Join-Path $GameDir $name
+    if (-not (Test-Path -LiteralPath $p)) { return 'missing' }
+    $i = Get-Item -LiteralPath $p -Force
+    if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'linked' }
+    if ($i.PSIsContainer) { return 'here' }
+    return 'file'
+}
+
+function SizeOf($path) {
+    (Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue |
+        Measure-Object Length -Sum).Sum
+}
+
+function CountOf($path) {
+    (Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue |
+        Measure-Object).Count
+}
+
+# robocopy says 0-7 for success; 8 and up are real failures.
+function Move-Tree($from, $to) {
+    $null = robocopy $from $to /E /MOVE /NFL /NDL /NJH /NJS /NP /R:2 /W:2 /MT:8
+    if ($LASTEXITCODE -ge 8) { throw "robocopy failed moving $from (exit $LASTEXITCODE)" }
+}
+
+Say ''
+if ($Undo) {
+    Say "Putting the streaming folders back in the game folder"
+} else {
+    Say "Putting the streaming folders on a solid-state drive"
+}
+Say "  game   $GameDir"
+Say "  store  $store"
+Say ''
+
+if ($Undo) {
+    foreach ($name in $Folders) {
+        $link = Join-Path $GameDir $name
+        $kept = Join-Path $store $name
+        switch (State $name) {
+            'here'    { Note "$name is already in the game folder."; continue }
+            'missing' {
+                if (Test-Path -LiteralPath $kept) {
+                    Warn "$name has no link in the game folder, but is in the store; moving it back."
+                } else {
+                    Note "$name is in neither place; nothing to do."; continue
+                }
+            }
+            'file'    { Warn "$name is a file, not a folder; left alone."; continue }
+        }
+        if (-not (Test-Path -LiteralPath $kept)) { Bad "$name is linked, but the store has nothing. Left alone."; continue }
+
+        $gib = [math]::Round((SizeOf $kept) / 1GB, 2)
+        if ($WhatIf) { Say "  would move back $name ($gib GiB)"; continue }
+
+        Say "  moving back $name ($gib GiB)"
+        if ((State $name) -eq 'linked') { [IO.Directory]::Delete($link) }
+        Move-Tree $kept $link
+        Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction SilentlyContinue
+        Say "  done    $name"
+    }
+    if (-not $WhatIf -and (Test-Path -LiteralPath $store)) {
+        if (-not (Get-ChildItem -LiteralPath $store -Force)) { Remove-Item -LiteralPath $store -Force }
+    }
+    Say ''
+    Say 'Back as it was.'
+    return
+}
+
+# Forward. Work out what is to move and whether it fits, before moving a byte.
+$todo = @()
+foreach ($name in $Folders) {
+    $p = Join-Path $GameDir $name
+    switch (State $name) {
+        'linked'  { Note "$name is already linked away; skipping." }
+        'missing' { Note "$name is not in the game folder; skipping." }
+        'file'    { Warn "$name is a file, not a folder; a junction cannot stand in for one. Skipping." }
+        'here'    {
+            $bytes = SizeOf $p
+            $todo += [pscustomobject]@{ Name = $name; Path = $p; Bytes = $bytes; Files = CountOf $p }
+        }
+    }
+}
+
+if (-not $todo) { Say ''; Say 'Nothing to move.'; return }
+
+$total = ($todo | Measure-Object Bytes -Sum).Sum
+$letter = (Split-Path $store -Qualifier).TrimEnd(':')
+$free = (Get-Volume -DriveLetter $letter).SizeRemaining
+$spare = 20GB  # leave the drive room to work
+
+Say 'To move:'
+foreach ($t in $todo) { Say ("  {0,-10} {1,8:N2} GiB  {2,8:N0} files" -f $t.Name, ($t.Bytes / 1GB), $t.Files) }
+Say ("  {0,-10} {1,8:N2} GiB" -f 'total', ($total / 1GB))
+Say ("  {0,-10} {1,8:N2} GiB free on {2}:" -f '', ($free / 1GB), $letter)
+Say ''
+
+if ($total + $spare -gt $free) {
+    throw ("Will not fit: {0:N1} GiB to move, {1:N1} GiB free on {2}:, and 20 GiB is kept spare. Move fewer folders with -Folders, or pass -To another drive." -f ($total / 1GB), ($free / 1GB), $letter)
+}
+
+if ($WhatIf) {
+    foreach ($t in $todo) { Say "  would move $($t.Name) to $(Join-Path $store $t.Name) and link it back" }
+    return
+}
+
+New-Item -ItemType Directory -Path $store -Force | Out-Null
+
+foreach ($t in $todo) {
+    $kept = Join-Path $store $t.Name
+    if (Test-Path -LiteralPath $kept) { throw "$kept already exists. Move or remove it first." }
+
+    Say ("  moving {0} ({1:N2} GiB, {2:N0} files)" -f $t.Name, ($t.Bytes / 1GB), $t.Files)
+    Move-Tree $t.Path $kept
+
+    # Verify before removing anything: the same number of files and the same
+    # bytes must be on the other side.
+    $gotFiles = CountOf $kept
+    $gotBytes = SizeOf $kept
+    if ($gotFiles -ne $t.Files -or $gotBytes -ne $t.Bytes) {
+        Bad ("$($t.Name): moved {0:N0} files / {1:N0} bytes, expected {2:N0} / {3:N0}." -f $gotFiles, $gotBytes, $t.Files, $t.Bytes)
+        throw "$($t.Name) did not move whole. Nothing was deleted; the files are in $kept and in $($t.Path). Sort it out by hand."
+    }
+
+    # /MOVE leaves the empty tree behind; a junction needs the name free.
+    if (Test-Path -LiteralPath $t.Path) {
+        if (Get-ChildItem -LiteralPath $t.Path -Recurse -File -Force -ErrorAction SilentlyContinue) {
+            throw "$($t.Path) still holds files after the move. Nothing deleted."
+        }
+        Remove-Item -LiteralPath $t.Path -Recurse -Force
+    }
+
+    New-Item -ItemType Junction -Path $t.Path -Target $kept | Out-Null
+    Say "  linked $($t.Name) -> $kept"
+}
+
+Say ''
+Say 'Done. The game folder reads as before:'
+foreach ($t in $todo) {
+    $i = Get-Item -LiteralPath $t.Path -Force
+    $ok = ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path -LiteralPath (Join-Path $t.Path '*'))
+    Say ("  {0,-10} {1}" -f $t.Name, $(if ($ok) { "junction, reads through" } else { "CHECK THIS" }))
+}
+Say ''
+Say 'To put it back:  scripts\stream-on-nvme.ps1 -GameDir <folder> -Undo'

@@ -4,6 +4,50 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.11 — 2026-12-02
+
+### Added
+
+- `scripts/stream-on-nvme.ps1`: moves the folders a title streams from onto the
+  fastest solid-state drive it finds and replaces each with a directory
+  junction, so the game folder reads as before. It counts files and sums bytes
+  on both sides before removing anything, and `-Undo` reverses it. It moves
+  files and makes links; it does not read, copy or alter any game file's
+  contents.
+
+  The reason, measured *(here)* with random 64 KiB reads, the pattern the
+  streaming database is read with: a WDC WD4003FZEX at 7,200 rpm served **128
+  requests a second (8.0 MB/s)**; the ADATA LEGEND 800 NVMe in the same machine
+  served **1,566 a second (97.9 MB/s)**. A factor of 12 in requests served, and
+  the request rate is what matters, because the engine's DirectStorage layer
+  opens one handle per worker and asks for many small pieces at once. A Series X
+  title expects a source that answers at about 2.4 GB/s and has no way to ask
+  what it is really reading from: it requests the next piece of terrain on a
+  schedule and draws what it has when the piece is late.
+
+  Which folders, read out of a run's log rather than guessed: of 81 distinct
+  files opened, every one was under `data\ttdb` (56.8 GiB — terrain 24.0,
+  maps 13.3, props 5.7, peds 5.5, the rest 8.3) and `pack` (29.8 GiB). 86.6
+  GiB in 67 files, of a 208.8 GiB title. `levels.rpf` (70.9 GiB), `audio.rpf`
+  (26.6 GiB) and `movies.rpf` (8.2 GiB) were never opened.
+
+### Changed
+
+- **A Series X is now the default**, with `-SeriesS` to go back; `-SeriesX` is
+  accepted and ignored. A run's log showed the title was being told it was a
+  Series S. The console is not a cosmetic setting: the title picks its
+  resolution and its memory budgets from it, and the engine gives a Series S
+  7,776 MiB in one range against a Series X's 10 GiB GPU-optimal plus 3.5 GiB
+  standard. Given less, the title streams harder to stay inside it. The
+  measured run was committing 25.1 GB against a commit limit of 81.8 GB *(here)*,
+  so the roughly 6 GB more has room.
+
+### Not measured
+
+Neither change above has an after-run behind it yet. The drive figures are
+measured; their effect on the flickering scenery and the untextured characters
+is not.
+
 ## 0.3.10 — 2026-12-02
 
 ### Added

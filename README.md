@@ -109,6 +109,87 @@ were not identical, so differences of this size are not conclusive either way.
 What is not in doubt, because it is counted rather than sampled: pipelines
 refused went from 1,402 to 0, and draws dropped in a frame from 478 to 1.
 
+## The streaming source, which turned out to be the biggest single cause
+
+A title built for a Series X expects its streaming source to answer like the
+console's: an NVMe drive behind hardware decompression, about 2.4 GB/s raw. It
+has no way to ask what it is really reading from. It requests the next piece of
+terrain on a schedule, and if the piece does not arrive on time it draws what it
+has — scenery at the wrong level of detail, or a character as untextured
+polygons until the texture lands.
+
+On the machine here the title was reading from a 7,200 rpm drive. Measured with
+random 64 KiB reads, the pattern the streaming database is read with:
+
+| source | random 64 KiB | requests a second |
+|---|---|---|
+| WDC WD4003FZEX, 7,200 rpm | 8.0 MB/s | **128** |
+| ADATA LEGEND 800, NVMe | 97.9 MB/s | **1,566** |
+| Xbox Series X, for reference | ~2,400 MB/s | — |
+
+A factor of **12 in requests served per second**, and the request rate is what
+matters: the engine's DirectStorage layer opens one file handle per worker and
+asks for many small pieces at once.
+
+### What the title actually reads
+
+Read out of a run's log, not guessed. Of 81 distinct files opened, every one
+was under two folders:
+
+| folder | size | what is in it |
+|---|---|---|
+| `data\ttdb\terrain` | 24.0 GiB | the terrain database |
+| `data\ttdb\maps` | 13.3 GiB | the map database |
+| `data\ttdb\props` | 5.7 GiB | props |
+| `data\ttdb\peds` | 5.5 GiB | characters |
+| `data\ttdb\*` (rest) | 8.3 GiB | interiors, weapons, vehicles, UI, VFX, lighting |
+| `pack` | 29.8 GiB | the `.rpf` packages |
+| **total** | **86.6 GiB** | in 67 files |
+
+`levels.rpf` is 70.9 GiB and was **never opened** in the run. Neither was
+`audio.rpf` (26.6 GiB) or `movies.rpf` (8.2 GiB). So the hot set is 86.6 GiB of
+a 208.8 GiB title — it fits on a drive that the whole title would not.
+
+### Moving it
+
+`scripts/stream-on-nvme.ps1` moves those folders to the fastest solid-state
+drive it finds and replaces each with a directory junction, so the game folder
+reads exactly as before to the title, to the runtime and to any checker. It
+counts the files and sums the bytes on both sides before it removes anything,
+and `-Undo` reverses it.
+
+```powershell
+scripts\stream-on-nvme.ps1 -GameDir D:\path\to\title -WhatIf
+```
+
+It moves files and makes links. It does not read, copy or alter the contents of
+any game file.
+
+### Why not just load it all before a cutscene
+
+Because that is not what the console does, and doing it would trade one problem
+for a worse one: a loading screen in front of every scene. The console has no
+preload step — it streams on demand and the source keeps up. Reproducing the
+method means making the source keep up, not pre-reading the world. That is the
+whole of this change.
+
+### The console the title thinks it is on
+
+A second thing the run's log settled: the title was being told it was a
+**Series S**. The console is not a cosmetic setting — the title picks its
+resolution and its memory budgets from it. As a Series S it is given 7,776 MiB
+in one range; as a Series X, 10 GiB GPU-optimal plus 3.5 GiB standard. Given
+less, it streams harder to stay inside it, which is the behaviour being
+complained about.
+
+A Series X is now the default, with `-SeriesS` to go back. The run that was
+measured was committing 25.1 GB against a commit limit of 81.8 GB here, so the
+roughly 6 GB more has room; on a machine with a small pagefile, turn it off.
+
+**Not yet measured.** Both changes are reasoned from the figures above, not
+from an after-run. The drive numbers are measured; the effect on the flicker is
+not.
+
 ## Flickering scenery: what is on, and what is not known
 
 Scenery that flickers or pops in at low detail is the most-reported complaint
@@ -869,7 +950,8 @@ Other switches:
 | Switch | What it does |
 |---|---|
 | `-Measure` | frame line and CPU log, to see where a frame goes |
-| `-SeriesX` | Series X profile: more quality, more memory |
+| `-SeriesS` | tell the title it is on a Series S. A Series X is the default here since 0.3.11. The console is not a cosmetic setting: the title picks its resolution and its memory budgets from it, and as a Series S it is given 7,776 MiB in one range against a Series X's 10 GiB GPU-optimal plus 3.5 GiB standard, so it streams harder to fit. Use this if your pagefile is small — a Series X needs about 6 GB more commit |
+| `-SeriesX` | accepted and ignored; a Series X is the default since 0.3.11. Kept so older command lines still run |
 | `-CacheDir <path>` | runtime cache location; keep it on your fastest disk |
 | `-ThinThreads <n>` | override the recording pool size, to A/B it |
 | `-KeepRamGb <n>` | minimum working set kept in RAM for the title, in GB. Default: half of installed RAM. 0 turns it off. See below. |

@@ -15,7 +15,7 @@
 #   -Capture             save PNGs of presented frames into profileogsptures
 #   -CaptureWindow s     <from>,<to>[,<every>] seconds after the world starts
 #   -SpareBlocks <n>     empty texture blocks kept ready, 64 MiB each
-#   -SeriesX             Series X profile (more quality, more memory)
+#   -SeriesS             Series S profile (less memory, the title asks for less)
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
 #   -ThinThreads <n>     override the recording pool size, to A/B it
@@ -70,6 +70,16 @@
 param(
     [switch]$SkipShaders,
     [switch]$SkipWarm,
+    # Run as a Series S instead of a Series X. The title picks its
+    # resolution and its memory budgets by the console it is told it is on,
+    # so this is not a cosmetic setting: as a Series S it is given 7,776 MiB
+    # in one range instead of 10 GiB GPU-optimal plus 3.5 GiB standard, and
+    # it streams harder to stay inside that. A Series X needs about 6 GB more
+    # commit; check the launcher's memory page before using the default on a
+    # machine with a small pagefile.
+    [switch]$SeriesS,
+    # Accepted and ignored: a Series X is the default since 0.3.11. Kept so
+    # old command lines and shortcuts still run.
     [switch]$SeriesX,
     [switch]$RayTracing,
     [switch]$FastBoot,
@@ -140,7 +150,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Here    = Split-Path $MyInvocation.MyCommand.Path -Parent
-$Console = if ($SeriesX) { 'series-x' } else { 'series-s' }
+# The console the title is told it is on. A Series X unless asked otherwise:
+# the dump is the Series master build, and as a Series S the title is given
+# 7,776 MiB against a Series X's 13.5 GiB and streams harder to fit, which
+# costs exactly what is complained about -- scenery arriving late. A run here
+# had 25.1 GB committed as a Series S against a commit limit of 81.8 GB, so
+# the extra has room. `-SeriesS` goes back.
+$Console = if ($SeriesS) { 'series-s' } else { 'series-x' }
+if ($SeriesX -and $SeriesS) { throw 'Pass one of -SeriesX and -SeriesS, not both.' }
 $Cache   = $CacheDir
 
 # -- Locate a runtime -------------------------------------------------------
