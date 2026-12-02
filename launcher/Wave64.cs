@@ -945,6 +945,62 @@ namespace Wave64
         }
     }
 
+    // A bar for the preload, which is the one thing here that takes long enough
+    // to need one. The time left is measured from this run's own rate rather
+    // than assumed: the two preloads recorded here ran at about 2,400 and about
+    // 560 pipelines a minute, because what is left after a first pass is the
+    // slow remainder. A fixed estimate would be wrong by a factor of four.
+    class Progress : Control
+    {
+        public double Fraction;      // below 0 while there is nothing to show yet
+        public string Line = "";
+
+        public Progress()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Height = 56;
+            TabStop = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var b = new SolidBrush(Palette.Strip))
+            using (var p = Draw.Round(r, 10)) g.FillPath(b, p);
+
+            var track = new Rectangle(r.X + 16, r.Y + 34, r.Width - 32, 8);
+            using (var b = new SolidBrush(Color.FromArgb(255, 8, 8, 8)))
+            using (var p = Draw.Round(track, 4)) g.FillPath(b, p);
+
+            if (Fraction >= 0)
+            {
+                int w = (int)Math.Round(track.Width * Math.Min(1.0, Math.Max(0.0, Fraction)));
+                if (w > 5)
+                    using (var b = new SolidBrush(Palette.Amd))
+                    using (var p = Draw.Round(new Rectangle(track.X, track.Y, w, track.Height), 4))
+                        g.FillPath(b, p);
+            }
+            else
+            {
+                // Nothing to divide by yet: a quiet sweep rather than a fake 0%.
+                int w = track.Width / 5;
+                int x = track.X + (int)(((Environment.TickCount / 12) % (track.Width + w)) - w);
+                var seg = Rectangle.Intersect(track, new Rectangle(x, track.Y, w, track.Height));
+                if (seg.Width > 5)
+                    using (var b = new SolidBrush(Palette.AmdDeep))
+                    using (var p = Draw.Round(seg, 4)) g.FillPath(b, p);
+            }
+
+            using (var f = new Font("Segoe UI", 9f))
+            using (var b = new SolidBrush(Palette.Ink))
+                g.DrawString(Line, f, b, r.X + 16, r.Y + 10);
+        }
+    }
+
     class Shell : Form
     {
         readonly Paths layout = Paths.Resolve();
@@ -962,6 +1018,15 @@ namespace Wave64
         Options opts = Options.Load();
 
         readonly TextBox output = new TextBox();
+        readonly Progress bar = new Progress { Visible = false };
+        readonly Timer tick = new Timer { Interval = 1000 };
+
+        // Preload progress. `total` comes from the runtime's own line; `done`
+        // is the ledger it appends to, so both are read rather than guessed.
+        int preTotal, preBase;
+        DateTime preStart;
+        readonly List<KeyValuePair<DateTime, int>> preSamples = new List<KeyValuePair<DateTime, int>>();
+        bool preloading;
         Process running;
         string stripLeft = "", stripRight = "";
 
@@ -991,7 +1056,14 @@ namespace Wave64
             };
 
             play.Click    += (s, e) => Run(opts.Switches());
-            preload.Click += (s, e) => Run("-Preload -NoLaunch " + opts.Switches());
+            preload.Click += (s, e) =>
+            {
+                preloading = true; preTotal = 0; preStart = DateTime.UtcNow;
+                preBase = DoneCount(); preSamples.Clear();
+                bar.Fraction = -1; bar.Line = "Starting the preload…"; bar.Visible = true;
+                tick.Start(); OnResize(EventArgs.Empty);
+                Run("-Preload -NoLaunch " + opts.Switches());
+            };
             runtime.Click += (s, e) => ChooseRuntime();
             choose.Click  += (s, e) => Choose();
             verify.Click  += (s, e) => Verify();
@@ -1009,6 +1081,8 @@ namespace Wave64
             output.WordWrap = false;
             output.TabStop = false;
             Controls.Add(output);
+            Controls.Add(bar);
+            tick.Tick += (s, e) => PreloadTick();
 
             Refresh2();
         }
@@ -1110,6 +1184,12 @@ namespace Wave64
                 bottom = top + heroH + gap;
             }
 
+            // The bar takes its room above the console while a preload runs.
+            if (bar.Visible)
+            {
+                bar.SetBounds(pad, bottom, w, bar.Height);
+                bottom += bar.Height + gap;
+            }
             int left = ClientSize.Height - bottom - pad;
             output.Visible = output.TextLength > 0 && left > 60;
             if (output.Visible) output.SetBounds(pad, bottom, w, left);
@@ -1291,6 +1371,7 @@ namespace Wave64
                 Append("");
                 Append(ending(p.ExitCode));
                 running = null;
+                if (preloading) { preloading = false; tick.Stop(); bar.Visible = false; OnResize(EventArgs.Empty); }
                 Refresh2();
             }));
             try
@@ -1304,10 +1385,90 @@ namespace Wave64
             catch (Exception ex) { Append("could not start: " + ex.Message); }
         }
 
+
+        // The ledger the preload appends a line to per pipeline built.
+        int DoneCount()
+        {
+            try
+            {
+                var f = Path.Combine(layout.Cache, @"pipelines\warm-done.txt");
+                if (!File.Exists(f)) return 0;
+                int n = 0;
+                using (var r = new StreamReader(f)) while (r.ReadLine() != null) n++;
+                return n;
+            }
+            catch { return 0; }
+        }
+
+        // The runtime announces the size of the job on one line, for example
+        // "88569 pipelines known, 83549 made before (...), 0 bad; 5020 to make".
+        // Taking the figure from it beats counting the book ourselves.
+        void ReadTotal(string line)
+        {
+            if (preTotal > 0 || line == null) return;
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"(\d+)\s+to make");
+            if (!m.Success)
+                m = System.Text.RegularExpressions.Regex.Match(line, @"(\d+)\s+pipelines known");
+            int n;
+            if (m.Success && int.TryParse(m.Groups[1].Value, out n) && n > 0)
+            {
+                preTotal = m.Groups[0].Value.Contains("known") ? n : preBase + n;
+                preStart = DateTime.UtcNow;      // the clock starts when the work does
+                preSamples.Clear();
+            }
+        }
+
+        void PreloadTick()
+        {
+            if (!preloading) return;
+            int done = DoneCount();
+            var now = DateTime.UtcNow;
+            preSamples.Add(new KeyValuePair<DateTime, int>(now, done));
+            // A sliding window, so the estimate follows the rate as it changes
+            // instead of averaging a fast first pass into a slow remainder.
+            while (preSamples.Count > 2 && (now - preSamples[0].Key).TotalSeconds > 120)
+                preSamples.RemoveAt(0);
+
+            string left = "estimating the time left…";
+            if (preSamples.Count >= 5)
+            {
+                var a = preSamples[0];
+                double secs = (now - a.Key).TotalSeconds;
+                double rate = secs > 0 ? (done - a.Value) / secs : 0;      // per second
+                if (rate > 0.01 && preTotal > done)
+                {
+                    var eta = TimeSpan.FromSeconds((preTotal - done) / rate);
+                    left = eta.TotalMinutes >= 90
+                         ? string.Format("about {0:0.#} h left", eta.TotalHours)
+                         : eta.TotalMinutes >= 1.5
+                           ? string.Format("about {0:0} min left", eta.TotalMinutes)
+                           : "less than two minutes left";
+                    left += string.Format("  ·  {0:0} a second", rate);
+                }
+                else if (rate <= 0.01) left = "no pipeline finished in the last two minutes";
+            }
+
+            var ran = now - preStart;
+            if (preTotal > done && preTotal > 0)
+            {
+                bar.Fraction = (double)(done - preBase) / Math.Max(1, preTotal - preBase);
+                bar.Line = string.Format("{0:N0} of {1:N0} built  ·  {2:0}%  ·  {3:0} min elapsed  ·  {4}",
+                    done, preTotal, bar.Fraction * 100, ran.TotalMinutes, left);
+            }
+            else
+            {
+                bar.Fraction = -1;
+                bar.Line = string.Format("{0:N0} built  ·  {1:0} min elapsed  ·  waiting for the job size",
+                    done, ran.TotalMinutes);
+            }
+            bar.Invalidate();
+        }
+
         void Append(string line)
         {
             if (line == null) return;
             if (output.InvokeRequired) { output.BeginInvoke((Action)(() => Append(line))); return; }
+            if (preloading) ReadTotal(line);
             bool first = output.TextLength == 0;
             output.AppendText(line + Environment.NewLine);
             if (first) OnResize(EventArgs.Empty);   // the console only takes room once it has something
