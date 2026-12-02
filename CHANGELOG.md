@@ -28,6 +28,18 @@ measured on the single machine described in the README; figures marked
   correct; and a branch of that project carries a patent note (`US11234023B2`)
   which this project has not evaluated and is not competent to. Not impossible,
   as the README wrongly said; not done either.
+- Attempted the reconstruction of `bcpack-tables.bin` and established that it
+  cannot work, with the arithmetic rather than an impression. Five Star's
+  `BcPackTables.cs` states the layout field by field; working the sections out
+  from its constants closes exactly on 77,982 bytes with a clean 116 bytes per
+  BC7 entry, which confirms the model. **The BC6H dictionary is 255 × 58 =
+  14,790 bytes, 19.0% of the file, and it does not exist publicly**: bcpack-rs
+  ships `bc1_quad_table`, `bc1_window`, `bc3`, `bc4`, `bc5` and `bc7` JSON and
+  no `bc6h.json`, and its "BC6H entropy solved" refers to the entropy stage, not
+  the block dictionary. With an exact-hash gate, a missing fifth is fatal — this
+  is not a precision problem a better fit would close. Recorded with the section
+  table so the attempt is not repeated, and so it becomes worth repeating at
+  once if a BC6H dictionary is ever published.
 - `POMXARK/bcpack-gpu-hlsl`, the GPU decoder that led to this, does **not** by
   itself close the gap: its README says some 128-bit block-mode dictionary
   entries remain work in progress, and its 21 bit-exactness tests verify GPU

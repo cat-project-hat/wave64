@@ -594,12 +594,52 @@ placeholders.
 >   plain-BC1 ceiling.
 >
 > Those are their figures on their hardware, read from their README, not
-> reproduced here. Two things still stand in the way, and neither is solved by
-> the above: Five Star accepts only one exact file, checked by size **and**
-> SHA-256, so a reconstruction has to be byte-identical rather than merely
-> correct; and a branch of that project carries a patent note
-> (`US11234023B2`) that this project has not evaluated and is not competent to.
-> So: not impossible, as this file wrongly said. Not done either.
+> reproduced here.
+
+<details>
+<summary><b>Reconstructing <code>bcpack-tables.bin</code> was attempted. It cannot work, and here is the arithmetic.</b></summary>
+
+Five Star accepts exactly one file: `BcPackTables.cs` holds `FileSize = 77_982`
+and a `Sha256` constant, and its own summary says *"Only the known file is
+accepted: size and SHA-256 must match."* So a reconstruction has to be
+byte-identical, not merely correct.
+
+That class also states the layout field by field, which makes the sections
+measurable. Working them out from its constants closes exactly on the file size,
+with a clean 116 bytes per BC7 entry — so the model is right:
+
+| section | bytes | can it be sourced? |
+|---|---|---|
+| rANS models (128 × 9 u16) | 2,304 | yes — Microsoft's MIT `silicon-rans`, and Five Star says these equal its own models |
+| rank tables (BC1 256, BC3 64 + 256, BC4 64, BC5 64) | 704 | in `bc3/bc4/bc5.json`; BC1's is **fitted** |
+| BC7 control words (512 × u16) | 1,024 | in `bc7.json` (285 control codes) |
+| BC1 dictionary (255 × 22) | 5,610 | fitted, 248/256 entries agree between two fits |
+| BC3 dictionary (255 × 40) | 10,200 | yes |
+| BC4 dictionary (255 × 18) | 4,590 | yes |
+| BC5 dictionary (255 × 36) | 9,180 | yes |
+| **BC6H dictionary (255 × 58)** | **14,790** | **no — it does not exist anywhere public** |
+| BC7 dictionary (255 × 116) | 29,580 | single-subset entries in `bc7.json` |
+| | **77,982** | |
+
+**19.0% of the file is the BC6H dictionary, and nobody has it.** bcpack-rs's
+`data/` holds `bc1_quad_table.json`, `bc1_window.json`, `bc3.json`, `bc4.json`,
+`bc5.json` and `bc7.json` — there is no `bc6h.json`. Its README says *"BC6H
+entropy solved"*: the entropy stage, not the block dictionary. The GPU project
+built on it says some 128-bit block-mode dictionary entries are still work in
+progress.
+
+So this is not a precision problem that a better fit would close. A fifth of the
+bytes are absent, and the gate is an exact hash. Even the parts that exist would
+not help: Five Star itself recorded that its own fitted BC1 window was *"off in
+54 slots"* against the real file. Separately, a branch of bcpack-rs carries a
+patent note (`US11234023B2`) that this project has not evaluated and is not
+competent to.
+
+**Verdict: blocked, and quantified.** Not "hard" — 14,790 specific bytes that do
+not exist publicly. If a BC6H dictionary is ever published, the remaining 81%
+has a documented layout and a plausible source, and the attempt becomes worth
+repeating. Until then it is not.
+</details>
 
 > [!WARNING]
 > **Its setup wants about 107 GiB, not the 2.8 GiB its own check estimates.**
