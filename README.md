@@ -427,6 +427,23 @@ cannot be derived from a dump, and Five Star refuses to ship them in any form.
 **wave64 does not ship them either** — same reason this repository holds nothing
 title-derived. You supply that file yourself or you accept the placeholders.
 
+> [!WARNING]
+> **Its setup wants about 107 GiB, not the 2.8 GiB its own check estimates.**
+> `fivestar setup` ran clean here in 22 minutes — dump verified, 25,908 shader
+> programs extracted, the console pipeline cache read, and the loader's GDK
+> table built from 416 named thunks. It then left 107.4 GiB in its work folder,
+> of which **106.3 GiB is exported textures**. Its `doctor` had said "about
+> 2.8 GiB needed", which covers the steps before the texture export. The work
+> folder defaults to `%LOCALAPPDATA%\FiveStar\<titleid>-<version>`, so on a
+> machine whose Windows drive is the small fast one that is 106 GiB onto the
+> wrong disk. Pass `--work <dir>`, or move the `textures` subfolder to a large
+> drive and leave a junction behind: the textures are bulk, while the shaders
+> and pipelines are about 1.2 GiB and want to stay on the fast disk. The
+> junction was done here — 355,130 files moved with none failed, and `doctor`
+> still reports every step done and the full 106.3 GiB — so it works, and it
+> keeps the hot 1.2 GiB off the slow drive, which `--work` alone does not.
+> Without the BCPack tables 1,985 texture pages are skipped outright.
+
 The earlier `src\FiveStar.Cli\bin\Release\net8.0` paths in this file were
 guesses and were wrong: that repository uses the artifacts output layout, so
 nothing lands under `src\...\bin\Release` at all.

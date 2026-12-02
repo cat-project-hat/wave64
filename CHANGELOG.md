@@ -42,6 +42,17 @@ measured on the single machine described in the README; figures marked
   but the BCPack tables, which stay a warning on purpose: they are Microsoft's
   format data, cannot be derived from a dump, and neither Five Star nor wave64
   ships them *(here)*.
+- `fivestar setup` runs clean on a Series X dump in 22 minutes with the GDK
+  installed: dump verified, 25,908 shader programs extracted, the console
+  pipeline cache read, and the loader's GDK table built from 416 named thunks
+  (408 of them in `libHttpClient.GDK.dll`, 335 named). It then leaves 107.4 GiB
+  in its work folder, 106.3 GiB of it exported textures, against the 2.8 GiB its
+  own check estimates; and without the BCPack tables 1,985 texture pages are
+  skipped outright. The work folder defaults under `%LOCALAPPDATA%`, so moving
+  only the `textures` subfolder to a large drive and leaving a junction keeps
+  the hot 1.2 GiB of shaders and pipelines on the fast disk, which `--work`
+  alone does not. Verified: 355,130 files moved, none failed, and `doctor` still
+  reports every step done *(here)*.
 
 ## 0.3.3 — 2026-12-02
 
