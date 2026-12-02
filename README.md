@@ -444,6 +444,7 @@ Other switches:
 | `-KeepRamGb <n>` | minimum working set kept in RAM for the title, in GB. Default: half of installed RAM. 0 turns it off. See below. |
 | `-PipelineWaitMs <n>` | how long a frame may wait for a pipeline that is not built yet. Default: picked from whether a preload has been run. See below. |
 | `-Capture` | save PNGs of presented frames into `profile\logs\captures`, so the picture can be looked at rather than described. Needs a runtime built with `--features diagnostics`. |
+| `-SpareBlocks <n>` | empty texture blocks kept ready, 64 MiB each. Default: 32 once a preload has filled the library, 16 before. |
 | **Everything above is also in the window** | Open **Settings** on the dashboard: each row says what the setting does and what it costs, choices are kept per user, and the window passes only what differs from the script's own defaults. You never have to type a switch. |
 | `-CaptureWindow <spec>` | `<from>,<to>[,<every>]` seconds after the world's first heavy frame. Default `0,900,600`. A cutscene's shot lands at the same *time* in every run, not the same frame. |
 | `-SkipShaders` | skip shader translation |

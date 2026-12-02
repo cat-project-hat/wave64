@@ -363,7 +363,7 @@ namespace Wave64
     class Options
     {
         public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound;
-        public int PipelineWaitMs, KeepRamGb, ThinThreads;
+        public int PipelineWaitMs, KeepRamGb, ThinThreads, SpareBlocks;
         public string CaptureWindow, CacheDir;
 
         public static Options Load()
@@ -381,6 +381,7 @@ namespace Wave64
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
                 ThinThreads    = Settings.Number("ThinThreads", 0),
+                SpareBlocks    = Settings.Number("SpareBlocks", 0),
                 CaptureWindow  = Settings.Get("CaptureWindow", "0,900,600"),
                 CacheDir       = Settings.Get("CacheDir", @"C:\scarlett-cache"),
             };
@@ -399,6 +400,7 @@ namespace Wave64
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
             Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
+            Settings.Set("SpareBlocks", SpareBlocks == 0 ? null : SpareBlocks.ToString());
             Settings.Set("CaptureWindow", CaptureWindow == "0,900,600" ? null : CaptureWindow);
             Settings.Set("CacheDir", CacheDir == @"C:\scarlett-cache" ? null : CacheDir);
         }
@@ -422,6 +424,7 @@ namespace Wave64
             if (PipelineWaitMs >= 0) a.Add("-PipelineWaitMs " + PipelineWaitMs);
             if (KeepRamGb >= 0)      a.Add("-KeepRamGb " + KeepRamGb);
             if (ThinThreads > 0)     a.Add("-ThinThreads " + ThinThreads);
+            if (SpareBlocks > 0)     a.Add("-SpareBlocks " + SpareBlocks);
             if (!string.IsNullOrEmpty(CacheDir) && CacheDir != @"C:\scarlett-cache")
                 a.Add("-CacheDir \"" + CacheDir + "\"");
             return string.Join(" ", a.ToArray());
@@ -437,6 +440,7 @@ namespace Wave64
             if (KeepRamGb == 0) bits.Add("no RAM hold");
             else if (KeepRamGb > 0) bits.Add(KeepRamGb + " GB held");
             if (ThinThreads > 0) bits.Add(ThinThreads + " rec. threads");
+            if (SpareBlocks > 0) bits.Add(SpareBlocks + " spare blocks");
             if (!Look) bits.Add("picture fixes off");
             if (!FileBacked) bits.Add("page pool on the page file");
             if (RayTracing) bits.Add("ray tracing");
@@ -821,6 +825,9 @@ namespace Wave64
                    () => o.PipelineWaitMs, v => o.PipelineWaitMs = v, -1);
             Number("Recording threads", "Blank for the profile's own choice, which is 12 from 16 logical CPUs. Taken from AnyXboxX, who measured 8/6/4 at 19.6 fps median against 23.8 for 12/8/6 on their own machine.",
                    () => o.ThinThreads, v => o.ThinThreads = v, 0);
+
+            Number("Spare texture blocks", "Blank for the profile's choice: 32 once a preload has filled the library, 16 before. Each is 64 MiB of card memory kept ready; the pool was drawn from 391,577 times in one session here, and an upload that finds it empty allocates instead of reusing.",
+                   () => o.SpareBlocks, v => o.SpareBlocks = v, 0);
 
             Head("Memory");
             Number("Hold in RAM (GB)", "Blank for half of installed RAM, 0 to turn it off. Stops Windows trimming the title's working set out to the page file; other programs are paged instead.",

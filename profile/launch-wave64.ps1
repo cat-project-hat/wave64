@@ -14,6 +14,7 @@
 #   -Measure             frame line + CPU log, to see where a frame goes
 #   -Capture             save PNGs of presented frames into profileogsptures
 #   -CaptureWindow s     <from>,<to>[,<every>] seconds after the world starts
+#   -SpareBlocks <n>     empty texture blocks kept ready, 64 MiB each
 #   -SeriesX             Series X profile (more quality, more memory)
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
@@ -102,7 +103,10 @@ param(
     # --features diagnostics.
     [switch]$Capture,
     # <from>,<to>[,<every>] seconds after the world's first heavy frame.
-    [string]$CaptureWindow = '0,900,600'
+    [string]$CaptureWindow = '0,900,600',
+    # Empty texture blocks kept ready, 64 MiB each, clamped to 64 by the
+    # engine. 0 picks from whether a preload has been run.
+    [int]$SpareBlocks = 0
 )
 $ErrorActionPreference = 'Stop'
 
@@ -235,6 +239,12 @@ function Get-CardMemoryMB {
     return $best
 }
 
+# How much of the library a preload has already filled. Several settings below
+# depend on it, so it is read once here rather than in each of them.
+$warmed = 0
+$warmDone = Join-Path $CacheDir 'pipelines\warm-done.txt'
+if (Test-Path $warmDone) { $warmed = (Get-Content $warmDone -ReadCount 0).Count }
+
 $cardMB = Get-CardMemoryMB
 # Take 70 percent of the card. Two reasons for a fraction rather than a fixed
 # reserve: it scales from a 12 GB card to a 24 GB one, and the figure that
@@ -253,10 +263,19 @@ if ($cardMB -gt 0) {
     # queue sat at 10,538 MB of an 11,458 MB budget with 99 MB free in its
     # blocks, which means textures were being let go and uploaded again, and
     # every re-upload is a read from the disk the title lives on.
-    $warmed = 0
-    $wd = Join-Path $CacheDir 'pipelines\warm-done.txt'
-    if (Test-Path $wd) { $warmed = (Get-Content $wd -ReadCount 0).Count }
-    $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.78 } else { 0.70 }
+    # Measured again while playing with the library warm: the queue sat at
+    # 11,265 MB of a 12,767 MB budget with about 1,000 MB free in its blocks,
+    # which is VRAM pressure. SCARLETT_TEXTURE_KEEP is an idle timeout that is
+    # scaled down under exactly that, so textures were let go and then
+    # "uploaded again first_level=0" - which is what a flickering, low-detail
+    # surface that resolves a moment later actually is. Its own comment:
+    # "with room on the card nothing has to go".
+    #
+    # 85% once the library is warm. The driver needs card memory to build
+    # pipelines, which is why the share is lower before a preload; afterwards
+    # it builds few, and the memory is better spent not re-reading textures
+    # from the disk the title lives on.
+    $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.85 } else { 0.70 }
     $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
     Write-Host ("Card memory      {0,8} MB" -f $cardMB)
 } else {
@@ -315,10 +334,21 @@ $env:SCARLETT_SLOT_EVICT          = '1'               # give back unused texture
 #    queue, the card copies of buffers and the render-target reserve are all
 #    sized from this budget.
 if ($vramBudgetMB -gt 0) { $env:SCARLETT_VRAM_BUDGET_MB = "$vramBudgetMB" }
-# Empty texture blocks kept while the card has room. The engine clamps this to
-# 64, and 64 blocks are 4 GiB of card memory that Windows counts against the
-# PC's commit. 16 is 1 GiB.
-$env:SCARLETT_SPARE_BLOCKS        = '16'
+# Empty texture blocks kept ready while the card has room, 64 MiB each. The
+# engine clamps the value to 64, which is 4 GiB.
+#
+# This was set to 16 early on, when the card looked like the scarce resource.
+# It is not: measured while playing, the pool had been drawn from 391,577
+# times, so it runs dry and every upload that finds it empty allocates instead
+# of reusing - which is paid in frames. 32 is 2 GiB, which the budget above
+# has room for once the library is warm.
+#
+# Not measured against 16 or 64 here. -SpareBlocks overrides it.
+if ($SpareBlocks -gt 0) {
+    $env:SCARLETT_SPARE_BLOCKS = "$SpareBlocks"
+} else {
+    $env:SCARLETT_SPARE_BLOCKS = $(if ($warmed -gt 10000) { '32' } else { '16' })
+}
 
 # ===========================================================================
 # Picture: what `scarlett play` applies and `scarlett run` does not
