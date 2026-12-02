@@ -155,10 +155,15 @@ while ($null -ne ($line = $reader.ReadLine())) {
             }
 
             if (-not $folders.ContainsKey($key)) {
-                $folders[$key] = [pscustomobject]@{ Folder = $key; Bytes = [long]0; Requests = 0 }
+                $folders[$key] = [pscustomobject]@{ Folder = $key; Bytes = [long]0; Requests = 0; RunMs = 0.0 }
             }
             $folders[$key].Bytes += $bytes
             $folders[$key].Requests++
+            # Per-folder service time: start->done, the read itself. This is
+            # what separates a folder on a fast drive from one on a slow one,
+            # and the queue wait cannot, because a whole submitted batch shares
+            # one timestamp and so shares one apparent wait.
+            if ($done -gt $started -and $started -gt 0) { $folders[$key].RunMs += [double]($done - $started) }
             continue
         }
         default { continue }
@@ -195,14 +200,16 @@ Write-Host ("Waited more than one 30 fps frame ({0} ms): {1:N0}  ({2:P1} of requ
 Write-Host ''
 Write-Host 'By folder, what is actually read while playing:'
 Write-Host ''
-Write-Host ("  {0,-34} {1,12} {2,12} {3,8}" -f 'folder', 'GiB read', 'requests', 'share')
-Write-Host ("  {0,-34} {1,12} {2,12} {3,8}" -f ('-' * 34), ('-' * 12), ('-' * 12), ('-' * 8))
+Write-Host ("  {0,-30} {1,10} {2,10} {3,7} {4,11}" -f 'folder', 'GiB read', 'requests', 'share', 'ms/request')
+Write-Host ("  {0,-30} {1,10} {2,10} {3,7} {4,11}" -f ('-' * 30), ('-' * 10), ('-' * 10), ('-' * 7), ('-' * 11))
 $folders.Values |
     Sort-Object Bytes -Descending |
     Select-Object -First $Top |
     ForEach-Object {
-        Write-Host ("  {0,-34} {1,12:N2} {2,12:N0} {3,7:P1}" -f `
-            $_.Folder, ($_.Bytes / 1GB), $_.Requests, $(if ($totalBytes) { $_.Bytes / $totalBytes } else { 0 }))
+        Write-Host ("  {0,-30} {1,10:N2} {2,10:N0} {3,7:P1} {4,11:N2}" -f `
+            $_.Folder, ($_.Bytes / 1GB), $_.Requests,
+            $(if ($totalBytes) { $_.Bytes / $totalBytes } else { 0 }),
+            $(if ($_.Requests) { $_.RunMs / $_.Requests } else { 0 }))
     }
 Write-Host ''
 Write-Host 'A folder with no line here was opened but not read while playing:'

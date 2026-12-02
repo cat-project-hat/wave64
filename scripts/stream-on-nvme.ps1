@@ -101,6 +101,26 @@ function State($name) {
     return 'file'
 }
 
+# Can this session create a symbolic link? Admin can; so can a machine in
+# Developer Mode, through SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE. Rather
+# than reason about which, try it once in the temp folder and see.
+function Test-SymlinkAllowed {
+    if ($null -ne $script:symlinkOk) { return $script:symlinkOk }
+    $probe = Join-Path ([IO.Path]::GetTempPath()) ("wave64-symlink-probe-" + [guid]::NewGuid().ToString('N'))
+    $target = Join-Path ([IO.Path]::GetTempPath()) ("wave64-symlink-target-" + [guid]::NewGuid().ToString('N'))
+    try {
+        Set-Content -LiteralPath $target -Value 'probe' -ErrorAction Stop
+        New-Item -ItemType SymbolicLink -Path $probe -Target $target -ErrorAction Stop | Out-Null
+        $script:symlinkOk = $true
+    } catch {
+        $script:symlinkOk = $false
+    } finally {
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+    }
+    return $script:symlinkOk
+}
+
 function SizeOf($path) {
     (Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue |
         Measure-Object Length -Sum).Sum
@@ -145,12 +165,28 @@ if ($Undo) {
         if (-not (Test-Path -LiteralPath $kept)) { Bad "$name is linked, but the store has nothing. Left alone."; continue }
 
         $gib = [math]::Round((SizeOf $kept) / 1GB, 2)
+        $keptIsFile = -not (Get-Item -LiteralPath $kept -Force).PSIsContainer
         if ($WhatIf) { Say "  would move back $name ($gib GiB)"; continue }
 
         Say "  moving back $name ($gib GiB)"
-        if ((State $name) -eq 'linked') { [IO.Directory]::Delete($link) }
-        Move-Tree $kept $link
-        Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction SilentlyContinue
+        # Remove the link itself, never its contents. A junction is a directory
+        # reparse point and a file symlink is a file one, so they come off
+        # differently; deleting a junction with -Recurse would walk through it
+        # and take the real files with it.
+        if ((State $name) -eq 'linked') {
+            $item = Get-Item -LiteralPath $link -Force
+            if ($item.PSIsContainer) { [IO.Directory]::Delete($link) } else { [IO.File]::Delete($link) }
+        }
+        if ($keptIsFile) {
+            Copy-Item -LiteralPath $kept -Destination $link -ErrorAction Stop
+            if ((Get-Item -LiteralPath $link).Length -ne (Get-Item -LiteralPath $kept).Length) {
+                throw "$name did not copy back whole. The file is still in $kept."
+            }
+            Remove-Item -LiteralPath $kept -Force
+        } else {
+            Move-Tree $kept $link
+            Remove-Item -LiteralPath $kept -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Say "  done    $name"
     }
     if (-not $WhatIf -and (Test-Path -LiteralPath $store)) {
@@ -168,10 +204,23 @@ foreach ($name in $Folders) {
     switch (State $name) {
         'linked'  { Note "$name is already linked away; skipping." }
         'missing' { Note "$name is not in the game folder; skipping." }
-        'file'    { Warn "$name is a file, not a folder; a junction cannot stand in for one. Skipping." }
+        'file'    {
+            # A junction can only stand in for a directory. For a file the
+            # equivalent is a symbolic link, which does cross volumes -- but
+            # Windows only lets an administrator, or a machine in Developer
+            # Mode, create one. Check before moving anything, because a moved
+            # file with no link is a broken install.
+            if (-not (Test-SymlinkAllowed)) {
+                Warn "$name is a file. Redirecting a file needs a symbolic link, which this"
+                Warn "  session cannot create. Run this script as administrator, or turn on"
+                Warn "  Windows Developer Mode, then try again. Skipping it for now."
+            } else {
+                $todo += [pscustomobject]@{ Name = $name; Path = $p; Bytes = (Get-Item -LiteralPath $p).Length; Files = 1; Kind = 'file' }
+            }
+        }
         'here'    {
             $bytes = SizeOf $p
-            $todo += [pscustomobject]@{ Name = $name; Path = $p; Bytes = $bytes; Files = CountOf $p }
+            $todo += [pscustomobject]@{ Name = $name; Path = $p; Bytes = $bytes; Files = CountOf $p; Kind = 'dir' }
         }
     }
 }
@@ -211,6 +260,24 @@ foreach ($t in $todo) {
     $kept = Join-Path $store $t.Name
     if (Test-Path -LiteralPath $kept) { throw "$kept already exists. Move or remove it first." }
 
+    if ($t.Kind -eq 'file') {
+        Say ("  moving {0} ({1:N2} GiB, one file)" -f $t.Name, ($t.Bytes / 1GB))
+        # Copy then verify then delete, rather than Move-Item: across volumes a
+        # move is a copy and a delete anyway, and doing it in two steps means a
+        # failure never leaves the install without the file.
+        Copy-Item -LiteralPath $t.Path -Destination $kept -ErrorAction Stop
+        $gotBytes = (Get-Item -LiteralPath $kept).Length
+        if ($gotBytes -ne $t.Bytes) {
+            Bad ("$($t.Name): copied {0:N0} bytes, expected {1:N0}." -f $gotBytes, $t.Bytes)
+            Remove-Item -LiteralPath $kept -Force -ErrorAction SilentlyContinue
+            throw "$($t.Name) did not copy whole. Nothing was removed; the original is untouched."
+        }
+        Remove-Item -LiteralPath $t.Path -Force
+        New-Item -ItemType SymbolicLink -Path $t.Path -Target $kept -ErrorAction Stop | Out-Null
+        Say "  linked $($t.Name) -> $kept"
+        continue
+    }
+
     Say ("  moving {0} ({1:N2} GiB, {2:N0} files)" -f $t.Name, ($t.Bytes / 1GB), $t.Files)
     Move-Tree $t.Path $kept
 
@@ -244,11 +311,20 @@ foreach ($t in $todo) {
     # a wildcard, so `Test-Path -LiteralPath (Join-Path $path '*')` asks for a
     # file actually named "*" and says no for a junction that is perfectly
     # fine. Count what is on the other side instead.
-    $entries = (Get-ChildItem -LiteralPath $t.Path -Force -ErrorAction SilentlyContinue | Measure-Object).Count
-    Say ("  {0,-10} {1}" -f $t.Name, $(
-        if ($isLink -and $entries -gt 0) { "junction, reads through ($entries entries)" }
-        elseif ($isLink) { "junction, but nothing reads through it -- CHECK THIS" }
-        else { "not a junction -- CHECK THIS" }))
+    if ($t.Kind -eq 'file') {
+        $readable = $false
+        try { $s = [IO.File]::OpenRead($t.Path); $s.Close(); $readable = $true } catch { }
+        Say ("  {0,-14} {1}" -f $t.Name, $(
+            if ($isLink -and $readable) { "symbolic link, opens through" }
+            elseif ($isLink) { "symbolic link, but it does not open -- CHECK THIS" }
+            else { "not a link -- CHECK THIS" }))
+    } else {
+        $entries = (Get-ChildItem -LiteralPath $t.Path -Force -ErrorAction SilentlyContinue | Measure-Object).Count
+        Say ("  {0,-14} {1}" -f $t.Name, $(
+            if ($isLink -and $entries -gt 0) { "junction, reads through ($entries entries)" }
+            elseif ($isLink) { "junction, but nothing reads through it -- CHECK THIS" }
+            else { "not a junction -- CHECK THIS" }))
+    }
 }
 Say ''
 Say 'To put it back:  scripts\stream-on-nvme.ps1 -GameDir <folder> -Undo'
