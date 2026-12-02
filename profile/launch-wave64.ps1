@@ -163,7 +163,18 @@ param(
     # here is a measurement, not a guess. Nothing is missed either way: the
     # engine states a resting block is read-only again at the first asking
     # after its rest.
-    [int]$GuardHot = 0
+    [int]$GuardHot = 0,
+    # Write a streaming log beside the run's other logs: one line per
+    # DirectStorage request with the file, the offset, the bytes and the times
+    # it was enqueued, submitted, started and finished. Off unless given, and
+    # it writes a lot.
+    #
+    # What it answers that nothing else here does: which folders the title
+    # actually reads *during play* rather than merely opens at startup (a run
+    # opened all 81 of its files in the first 42 seconds and kept them open for
+    # twelve minutes, so the opens say nothing), and what a request's latency
+    # really is, which is the direct measure of whether the source keeps up.
+    [switch]$StreamLog
 )
 $ErrorActionPreference = 'Stop'
 
@@ -1029,6 +1040,14 @@ $runArgs = if ($rt.Form -eq 'exe') {
 }
 
 $errLog = $log -replace '\.log$', '.err.log'
+
+# The streaming log goes beside this run's other logs, named from the same
+# stamp, so a run and its requests stay together.
+if ($StreamLog) {
+    $env:SCARLETT_DSTORAGE_LOG = $log -replace '\.log$', '.stream.tsv'
+    Write-Host "Streaming log    $($env:SCARLETT_DSTORAGE_LOG)" -ForegroundColor Cyan
+}
+
 $proc = Start-Process -FilePath $vic `
     -ArgumentList $runArgs `
     -RedirectStandardOutput $log -RedirectStandardError $errLog `

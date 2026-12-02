@@ -239,8 +239,16 @@ Say ''
 Say 'Done. The game folder reads as before:'
 foreach ($t in $todo) {
     $i = Get-Item -LiteralPath $t.Path -Force
-    $ok = ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path -LiteralPath (Join-Path $t.Path '*'))
-    Say ("  {0,-10} {1}" -f $t.Name, $(if ($ok) { "junction, reads through" } else { "CHECK THIS" }))
+    $isLink = [bool]($i.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    # Read through it rather than testing a path: -LiteralPath does not expand
+    # a wildcard, so `Test-Path -LiteralPath (Join-Path $path '*')` asks for a
+    # file actually named "*" and says no for a junction that is perfectly
+    # fine. Count what is on the other side instead.
+    $entries = (Get-ChildItem -LiteralPath $t.Path -Force -ErrorAction SilentlyContinue | Measure-Object).Count
+    Say ("  {0,-10} {1}" -f $t.Name, $(
+        if ($isLink -and $entries -gt 0) { "junction, reads through ($entries entries)" }
+        elseif ($isLink) { "junction, but nothing reads through it -- CHECK THIS" }
+        else { "not a junction -- CHECK THIS" }))
 }
 Say ''
 Say 'To put it back:  scripts\stream-on-nvme.ps1 -GameDir <folder> -Undo'
