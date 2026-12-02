@@ -320,6 +320,32 @@ freezes, and the worst frames made less bad.
 
 ---
 
+## Other runtimes
+
+This profile began as ScarlettPort-only, and its tuning still is: the ~60
+`SCARLETT_*` values mean nothing to any other runtime, and the patch is a diff
+of ScarlettPort's own source.
+
+What is **not** runtime-specific is the part that took longest to find — the
+page file and the commit limit, the minimum working set, the memory sampling
+and the frame measurement. Those are Windows, not the engine. So the launcher
+accepts other runtimes with that work and without the tuning, and says which
+of the two you are getting rather than letting you assume.
+
+| Runtime | Detected by | Tuning | Tested here |
+|---|---|---|---|
+| **ScarlettPort** | `engine\target\release\scarlett.exe` | full | yes |
+| [XCL](https://github.com/xcl-dev/xcl) | `target\release\xcl.exe` | none | **no** |
+| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `fivestar.exe` | none | **no** |
+| [TuxBox](https://github.com/brcly/TuxBox) | `target\release\tuxbox.exe` | none | **no** |
+
+> [!WARNING]
+> Only ScarlettPort has ever been run here. The other three are listed from
+> their own documented command line, which is `run <folder>` for all of them.
+> `-Preload` is skipped on them, since that is a ScarlettPort command.
+
+---
+
 ## Does this work on NVIDIA?
 
 **Probably, and it has never been tried.** Both halves of that matter.
