@@ -86,8 +86,26 @@ noticed. Measured in the same run, with `SCARLETT_GUARD_HOT` off:
 
 `-GuardHot <ms>` leaves a block the title rewrites constantly open instead.
 The engine's own trade-off against it is that a resting block counts as written
-at every asking, so it is copied at each refresh that takes it. **Not yet
-measured in a comparable scene.**
+at every asking, so it is copied at each refresh that takes it.
+
+Measured at 50 ms, over every frame of both runs that made 200 blocks or more
+read-only. The two scenes are not the same, so the honest comparison is the
+cost per block, not the total:
+
+| | Off (344 frames) | `-GuardHot 50` (102 frames) |
+|---|---|---|
+| Blocks made read-only a frame | 443 | 592 |
+| **Left open by the runtime** | **19.0** | **29.2** |
+| Waiting for the guards | 21.8 ms | 28.0 ms |
+| Changing protections | 17.1 ms | 20.4 ms |
+| Total a frame | 38.9 ms | 48.4 ms |
+| **Per 100 blocks** | **8.77 ms** | **8.18 ms** |
+
+6.7% less per block, which is inside the spread of two different scenes, so
+read it as no effect shown rather than as a gain. The reason is in the row that
+matters: at 50 ms the runtime leaves **29 of 592 blocks open, about 5%**. The
+lever barely engages, so it cannot move a 44 ms cost. Whether a much larger
+value engages it is untested; 50 is the value the engine itself A/Bs.
 
 ## Memory
 
