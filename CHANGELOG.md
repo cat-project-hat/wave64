@@ -69,6 +69,30 @@ Recorded so nobody spends a run on them again:
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
 
+## 0.3.1 — 2026-12-02
+
+### Added
+
+- **Other runtimes.** The launcher detects XCL, Five Star Recomp and TuxBox
+  alongside ScarlettPort. What transfers is the Windows-level work — the page
+  file and the commit limit, the minimum working set, the memory sampling and
+  the frame measurement — because that is not engine-specific. What does not
+  is the tuning: the ~60 `SCARLETT_*` values mean nothing to another runtime,
+  and the patch is a diff of ScarlettPort's source. The script says which of
+  the two you are getting, launch arguments come from each project's own
+  documented command line, and `-Preload` is skipped on runtimes that have no
+  such command.
+
+  **Only ScarlettPort has been run here.** The other three are wired from
+  their documentation and are untested.
+
+### Fixed
+
+- The window had not been taught the same runtime list as the script, so
+  Choose runtime still rejected anything without ScarlettPort's executable: an
+  XCL folder would have been refused by the window and accepted by the script.
+  One list now serves both.
+
 ## 0.3.0 — 2026-12-02
 
 ### Corrected
