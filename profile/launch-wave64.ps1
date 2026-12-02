@@ -541,6 +541,13 @@ $env:SCARLETT_TEXTURE_POOL        = '1'
 $env:SCARLETT_TEXTURE_CATCHUP     = '1'
 $env:SCARLETT_PRELUDE_UPLOADS     = '1'
 $env:SCARLETT_SHOW_NEW_LATER      = '1'
+# Upstream's own comment calls leaving this off "a candidate of the flicker at
+# scene loads (analysis 6.12)": with it off, a slot leaves the texture queue only
+# at its first table read of a frame, so what a shader picking it by index sees
+# comes from the draw's own making of it rather than from the pass 8 frames
+# later. On, every table read takes the slot out. It needs the queue's marks,
+# which are on unless SCARLETT_QUEUE_MARKS=0, so nothing else has to be set.
+# Whether it actually removes flicker here is NOT measured: see the README.
 $env:SCARLETT_TABLED_REREAD       = '1'
 $env:SCARLETT_PIPELINE_BOOK       = '1'   # pipelines made are written down, for `warm`
 

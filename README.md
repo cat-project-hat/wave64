@@ -109,6 +109,50 @@ were not identical, so differences of this size are not conclusive either way.
 What is not in doubt, because it is counted rather than sampled: pipelines
 refused went from 1,402 to 0, and draws dropped in a frame from 478 to 1.
 
+## Flickering scenery: what is on, and what is not known
+
+Scenery that flickers or pops in at low detail is the most-reported complaint
+about this kind of port, so here is the state of it, including the part that is
+not settled.
+
+**On, with a reason.** `SCARLETT_TABLED_REREAD=1`. Upstream's own comment calls
+leaving it off *"a candidate of the flicker at scene loads"*. Off, a descriptor
+slot leaves the texture queue only at its first table read of a frame, so a
+shader picking that slot by index sees what the draw made rather than what the
+pass produces eight frames later. On, every table read takes the slot out. Its
+dependency, the queue's marks, is on unless explicitly disabled. Also on by
+default and left alone: `SCARLETT_BAKE_EXACT`, so a bake draw sees textures as
+title memory has them at that moment.
+
+**Changed on a hypothesis, and not yet measured.** The card budget was raised to
+85% of the card once the pipeline library is warm, and spare blocks to 32, after
+a log line showed the texture queue at `11265 MB in use - 1067 MB free` with
+textures `uploaded again first_level=0`. The reasoning is that VRAM pressure
+makes the keep-alive timeout scale down and textures get re-uploaded. **That has
+not been confirmed.** A baseline exists — 91 queue-room samples across two runs,
+406 re-uploads, 4.46 per sample, 906 to 1,606 MB mean free — and the comparison
+run has not been completed, so no claim is made that the flicker is reduced.
+
+<details>
+<summary><b>Why El1xr's flicker fix does not apply here</b> (a negative result, so nobody repeats it)</summary>
+
+[El1xr](https://github.com/kylepelham/El1xr), the live continuation of AnyXboxX,
+documents a measured flicker fix: `VICTORY_TABLE_NULL_ONCE`, which took a diner
+background going dark for one frame every ~2 s — 12 to 19 times per run — down
+to none, at no measured cost. That is a real result on their hardware.
+
+It does not transfer. That switch only modifies `VICTORY_TABLE_DEFER`: a draw's
+table leaves a texture's slot null while prepare threads make it ready, and the
+fix is to do that only the first time a table meets that texture. ScarlettPort
+has no table-defer mechanism at all — no `TABLE_DEFER`, no `TABLE_NULL`, no
+flicker counter — so the bug their switch fixes cannot occur here, and there is
+nothing to port. Their engine is VIctory; ScarlettPort is a separate runtime,
+and this is a case where the two lines genuinely diverge rather than one being
+behind.
+
+Checked by reading both sources, not by assuming.
+</details>
+
 ## Measured on
 
 | | |

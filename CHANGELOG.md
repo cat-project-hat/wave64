@@ -17,6 +17,22 @@ measured on the single machine described in the README; figures marked
 
 ### Changed
 
+- `SCARLETT_TABLED_REREAD=1` was set with no comment, alone among its
+  neighbours. Upstream calls leaving it off "a candidate of the flicker at scene
+  loads (analysis 6.12)", so that reasoning is now recorded beside it, together
+  with the fact that its dependency `SCARLETT_QUEUE_MARKS` is on unless disabled
+  and that its effect here is **not measured**.
+- The README now has a flickering-scenery section that separates what is on with
+  a reason from what was changed on a hypothesis and never confirmed. The card
+  budget at 85% and 32 spare blocks are in the second group: a baseline exists
+  (91 queue-room samples, 406 re-uploads, 4.46 per sample) and the comparison run
+  has not been completed, so no improvement is claimed.
+- Recorded a negative result so it is not repeated: El1xr's measured flicker fix
+  (`VICTORY_TABLE_NULL_ONCE`, a diner background dark one frame every ~2 s, 12-19
+  times a run, down to none) does not transfer. It only modifies
+  `VICTORY_TABLE_DEFER`, and ScarlettPort has no table-defer mechanism — no
+  `TABLE_DEFER`, no `TABLE_NULL`, no flicker counter — so the bug it fixes cannot
+  occur here. Checked by reading both sources.
 - **Three of the four runtimes named here are no longer on GitHub.** Asked
   GitHub directly on 2 December 2026: `ZigZagBoi1/ScarlettPort` **451**,
   `LooperSalty/AnyXboxX` **451**, `ThatRecompDev/five-star-recomp` **404**;
