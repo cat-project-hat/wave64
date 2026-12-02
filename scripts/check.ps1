@@ -6,18 +6,29 @@
 # Cross-platform on purpose: the CI runner is Linux, so no Windows-only calls
 # and no backslash paths.
 
+param(
+    # Write a dated record of the result here. CI passes this and publishes the
+    # file with the release, so each release carries evidence, produced by
+    # GitHub's runner rather than asserted by this project, of what the tree
+    # held at that commit.
+    [string]$Report
+)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 $failed = @()
+$lines = @()
 
 function Test-Step($name, [scriptblock]$body) {
     try {
         & $body
         Write-Host "  ok    $name"
+        $script:lines += "ok    $name"
     } catch {
         Write-Host "  FAIL  $name" -ForegroundColor Red
         Write-Host "        $($_.Exception.Message)" -ForegroundColor Red
         $script:failed += $name
+        $script:lines += "FAIL  $name -- $($_.Exception.Message)"
     }
 }
 
@@ -99,6 +110,37 @@ Test-Step 'no VICTORY_ variables' {
 }
 
 Write-Host ""
+
+if ($Report) {
+    $commit = try { (& git -C $root rev-parse HEAD).Trim() } catch { 'unknown' }
+    $files  = try { (& git -C $root ls-files).Count } catch { 0 }
+    $when   = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $verdict = if ($failed) { "FAILED: $($failed -join ', ')" } else { 'every check passed' }
+    @(
+        'wave64 repository check'
+        ''
+        "commit         $commit"
+        "tracked files  $files"
+        "checked at     $when (UTC)"
+        "runner         PowerShell $($PSVersionTable.PSVersion) on $([System.Environment]::OSVersion.VersionString)"
+        ''
+        'Result'
+        ''
+    ) + ($lines | ForEach-Object { "  $_" }) + @(
+        ''
+        $verdict
+        ''
+        'The first check searches the whole tracked tree for anything derived'
+        'from a title: a shader cache, a pipeline book, a warm ledger, a disc'
+        'image, a title executable. It fails on a single match. This file is the'
+        'output of that search at the commit named above, written by the machine'
+        'that ran it. scripts/check.ps1 is in the tree; anyone can run it and'
+        'compare. See DISCLAIMER.md for what is and is not here, and LEGAL.md'
+        'for the texts that govern and what this record is worth.'
+    ) | Set-Content -Path $Report -Encoding utf8
+    Write-Host "report written to $Report"
+}
+
 if ($failed) {
     Write-Host "$($failed.Count) check(s) failed: $($failed -join ', ')" -ForegroundColor Red
     exit 1

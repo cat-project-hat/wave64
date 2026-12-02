@@ -55,3 +55,17 @@ Separately: a licence governs the terms of **this** work. It has no bearing on
 anyone else's copyright, and therefore none on whether a notice is filed about
 anyone else's work. No licence provides protection of that kind, and a
 repository claiming otherwise would be misleading its readers.
+
+## Which law, and the process that applies
+
+`LEGAL.md` names the texts and links each one: GitHub's DMCA policy and
+17 U.S.C. § 512, which is the process that reaches a repository hosted in the
+United States by a US company at the request of a US company, whatever the
+maintainer's own country provides; and France's article L122-6-1 of the Code de
+la propriété intellectuelle with Directive 2009/24/EC, together with the reason
+its interoperability exception does not apply to this repository — wave64
+decompiles nothing, so that provision bears on the runtimes it drives.
+
+It is not legal advice, and it does not claim a notice would be impossible or
+illegitimate. It says which texts govern, where to read them, and which of this
+project's claims can be verified without trusting it.

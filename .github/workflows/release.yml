@@ -32,9 +32,20 @@ jobs:
       # against: no title-derived files, no leaked paths, every script parses,
       # the patch stays a single-file engine change, and the README's switches
       # match the launcher's parameters.
+      # -Report writes a dated record naming the commit and the number of
+      # tracked files searched. It ships with the release, so the central claim
+      # in DISCLAIMER.md and LEGAL.md — that nothing derived from a title is in
+      # the tree — carries evidence produced by this runner at that commit,
+      # before any dispute, rather than a statement made after one.
       - name: Checks
         shell: powershell
-        run: .\scripts\check.ps1
+        run: .\scripts\check.ps1 -Report .\check-report.txt
+
+      - name: Keep the check report
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-report
+          path: check-report.txt
 
       - name: Build wave64.exe
         shell: powershell
@@ -61,6 +72,14 @@ jobs:
         with:
           name: launcher-exe
           path: launcher
+
+      # Written by the Windows job's check run. It goes into the archive and
+      # onto the release, so the no-title-derived-files claim travels with the
+      # thing it is about. See LEGAL.md.
+      - name: Take the check report
+        uses: actions/download-artifact@v4
+        with:
+          name: check-report
 
       - name: Work out the version
         id: v
@@ -93,7 +112,7 @@ jobs:
           set -eu
           name="wave64-${{ steps.v.outputs.version }}"
           mkdir -p "dist/$name"
-          cp -r profile patches README.md CHANGELOG.md LICENSE NOTICE.md DISCLAIMER.md "dist/$name/"
+          cp -r profile patches README.md CHANGELOG.md LICENSE NOTICE.md DISCLAIMER.md LEGAL.md check-report.txt "dist/$name/"
           mkdir -p "dist/$name/launcher"
           cp launcher/wave64.exe launcher/Wave64.cs launcher/build.ps1 launcher/make-icon.ps1 "dist/$name/launcher/"
           (cd dist && zip -r "$name.zip" "$name" >/dev/null)
@@ -113,6 +132,7 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
+            check-report.txt
           body: |
             Figures in the changelog marked *(here)* were measured on one
             machine, one run each. Figures marked *(upstream)* are quoted from

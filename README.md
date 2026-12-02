@@ -199,6 +199,24 @@ already have it, these scripts have nothing to configure and will say so and
 stop. Names are kept below for attribution, which the GPL requires; the dead
 links have been removed rather than left to rot.
 
+[`LEGAL.md`](LEGAL.md) sets out the texts that actually govern this — GitHub's
+DMCA policy and 17 U.S.C. § 512, which is the process that reaches a repository
+hosted in the United States; and France's article L122-6-1 of the Code de la
+propriété intellectuelle with Directive 2009/24/EC, with an honest note that the
+interoperability exception bears on the runtimes rather than on this repository,
+since wave64 decompiles nothing. Every text is linked so you can read it instead
+of trusting a summary.
+
+> [!NOTE]
+> That file does **not** claim a takedown would be impossible or illegitimate.
+> Anyone can file a notice about anything and GitHub acts before any of it is
+> tested. What a project can do is make a notice against it unfounded on the
+> facts, and make those facts checkable by a stranger: each release now carries
+> `check-report.txt`, written by GitHub's own runner, naming the commit and the
+> number of tracked files searched for title-derived material. Evidence made by
+> a third party's machine before any dispute is worth more than a paragraph
+> written after one.
+
 ## How the pieces fit
 
 Nothing here emulates anything. The title's own x64 code runs on your CPU;

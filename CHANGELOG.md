@@ -4,6 +4,41 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.7 — 2026-12-02
+
+### Added
+
+- `LEGAL.md`: the texts that actually govern, each linked so a reader can check
+  it rather than trust a summary. GitHub's DMCA Takedown Policy and
+  17 U.S.C. § 512 with the § 512(g)(3) counter-notice route, which is the
+  process that reaches a repository hosted in the United States by a US company
+  at the request of a US company; France's article L122-6-1 of the Code de la
+  propriété intellectuelle (current text as amended by Ordonnance n° 2021-1518
+  of 24 November 2021) and Directive 2009/24/EC articles 5–6; who holds what
+  (Take-Two/Rockstar in New York, Microsoft for Xbox and the GDK under its own
+  EULA, GitHub as host). Article numbers and every URL were checked against
+  Légifrance, Cornell LII, EUR-Lex and docs.github.com before being written
+  down, not quoted from memory.
+- A dated check report. `scripts/check.ps1 -Report <file>` writes the result
+  with the commit, the number of tracked files searched and the runner; CI
+  passes it, keeps it as an artifact, puts it in the archive and attaches
+  `check-report.txt` to the release. The no-title-derived-files claim now
+  travels with the thing it is about, as evidence produced by GitHub's runner
+  before any dispute rather than a statement made after one.
+
+### Changed
+
+- Said plainly, in three places, what this cannot do: **no wording makes a
+  takedown impossible or illegitimate.** Anyone may file a notice about
+  anything and GitHub acts before any of it is tested. What a project can do is
+  be unfounded on the facts and make those facts checkable.
+- Recorded that France's interoperability exception does **not** cover this
+  repository. L122-6-1 IV is about decompilation; wave64 decompiles nothing and
+  translates no code, so it bears on the runtimes it drives, none of which are
+  here. The exception is also narrower than it is usually quoted as being —
+  TJ Paris, 28 September 2021 and Cass. civ. 1, 20 October 2011 are cited for
+  that, both ways.
+
 ## 0.3.6 — 2026-12-02
 
 ### Added
