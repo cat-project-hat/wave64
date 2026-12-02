@@ -9,6 +9,15 @@
 [![gpu](https://img.shields.io/badge/GPU-AMD%20RDNA%202%20or%20newer-ED1C24)](#hardware)
 [![measured](https://img.shields.io/badge/pipelines_refused-1402_to_0-4EC16F)](#what-it-does-in-numbers)
 
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="#what-it-does-in-numbers">Results</a> &nbsp;·&nbsp;
+  <a href="#software-to-install">Install</a> &nbsp;·&nbsp;
+  <a href="#use">Switches</a> &nbsp;·&nbsp;
+  <a href="#the-ceiling">The ceiling</a> &nbsp;·&nbsp;
+  <a href="#does-this-work-on-nvidia">NVIDIA</a>
+</p>
+
 </div>
 
 ---
@@ -19,9 +28,10 @@ its engine. Native wave64, a page pool that stays off the Windows commit limit,
 worker pools sized for the card, and a window that asks for what it needs
 instead of naming environment variables.
 
-> **Measured, not estimated.** Every figure below was taken on one machine, one
-> run per figure. Where a number comes from another project it says so and names
-> their hardware. Where something was not measured, it says that too.
+> [!NOTE]
+> **Measured, not estimated.** Every figure below was taken on one machine.
+> Where a number comes from another project it says so and names their
+> hardware. Where something was not measured, it says that too.
 
 ## Project status
 
@@ -111,12 +121,18 @@ For scale, from other projects on their own hardware: ScarlettPort reports
 anywhere in this space. A 5700G is an APU with half the L3 cache of a 5600X, on
 a workload that is sensitive to it.
 
-**60 fps is not reachable here, by anyone.** A frame costs about 0.53
+> [!WARNING]
+> **60 fps is not reachable here, by anyone.**
+> A frame costs about 0.53
 core-seconds upstream, so eight cores give roughly 15 fps at perfect scaling.
 ScarlettPort's own stated goal is 30 and its status table still marks that as
 not reached. If that is what you came for, no profile will give it to you.
 
 ## Upstream status
+
+> [!IMPORTANT]
+> The runtime this profile configures was removed from GitHub on 2026-12-01.
+> If you do not already have it, nothing here has anything to configure.
 
 On 2026-12-01 GitHub processed a DMCA notice from Take-Two against
 `ZigZagBoi1/ScarlettPort` and its fork network of 282 repositories. The
@@ -175,8 +191,9 @@ from the projects above and are credited inline in the scripts.
 
 ## What it changes
 
-### 1. File-backed physical pages on Windows
-
+<details>
+<summary><b>1. File-backed physical pages on Windows &mdash; the patch, and why</b></summary>
+<br>
 `patches/0001-file-backed-physical-pages-on-windows.patch`, one line of logic in
 `engine/crates/scarlett-hle/src/modules/xmem.rs`.
 
@@ -202,8 +219,11 @@ happening anyway. On another title it might cost something.
 with 32 GB of RAM or less. It is kept in this repository only until it is
 submitted and accepted.
 
-### 2. Worker pools from AnyXboxX
+</details>
 
+<details>
+<summary><b>2. Worker pools, taken from AnyXboxX</b></summary>
+<br>
 ScarlettPort's defaults are `THIN_THREADS=8`, `UNDER_THREADS=6` and
 `LAND_THREADS=available_parallelism()/4` capped at 4 — on a 16-thread CPU that
 is **8/6/4**. AnyXboxX measured exactly that configuration against **12/8/6**
@@ -213,8 +233,11 @@ landing pool sitting full before and not after.
 The launcher applies 12/8/6 from 16 logical CPUs, as they do. Their measurement
 is quoted below; it is theirs, not ours.
 
-### 3. A profile that is sized from the machine
+</details>
 
+<details>
+<summary><b>3. A profile sized from the machine, and four settings that were wrong</b></summary>
+<br>
 `profile/launch-wave64.ps1` reads the real commit limit and sizes the caches
 from it, instead of using fixed numbers. It also corrects four settings that
 were wrong in the profile this started from:
@@ -229,6 +252,8 @@ were wrong in the profile this started from:
 It also never sets `SCARLETT_SHADER_LOOP_LIMIT`. In this engine that is a
 `diagnostics`-feature switch whose default is 2^20; forcing a low value
 truncates every translated loop.
+
+</details>
 
 ## What is actually measured
 
@@ -276,6 +301,8 @@ Be clear about this before installing:
 | ScarlettPort README | a frame costs ~0.53 core-seconds, 0.16 of it the title's own code | as above |
 | AnyXboxX settings.rs | 8/6/4 → 19.6 fps median (p10 5.7); 12/8/6 → 23.8 (p10 11.9) | RTX 4070 SUPER + i7-13700KF |
 
+---
+
 ## The ceiling
 
 At 0.53 core-seconds per frame, 60 fps needs about 32 cores at perfect scaling.
@@ -290,6 +317,8 @@ cards. An untested FSR 4 mode exists in the F1 menu.
 **If you are here for 60 fps, this profile will not give it to you and neither
 will any other.** What it is for: no memory saturation, no pipeline-compile
 freezes, and the worst frames made less bad.
+
+---
 
 ## Does this work on NVIDIA?
 
@@ -334,10 +363,15 @@ Upstream's list, which this profile does not relax. The table under
   leaves file-backed pages off under 24 GB free.
 - Your own copy. Nothing about any title ships here.
 
+---
+
 ## Software to install
 
 ### 1. ScarlettPort — pick one of two paths
 
+<details>
+<summary><b>Path A &mdash; the release build, and Path B &mdash; build from source</b></summary>
+<br>
 **Path A, the release build.** Easiest, and this profile works with it.
 
 Download from [ScarlettPort releases](),
@@ -412,6 +446,8 @@ Changing the engine's features or sources changes the translator hash, which
 keys the shader cache. Build before you preload, not after, or you throw the
 preload away.
 
+</details>
+
 ### 2. This profile
 
 Take the archive from
@@ -441,6 +477,8 @@ from a good first run, and this README would rather say so.
 No Vulkan runtime, no DXVK, no .NET, no Python, no Visual C++ redistributable,
 no DLSS or FidelityFX files. Frame generation needs AMD's FidelityFX DLLs, but
 it requires DLSS upscaling, so it does not run on Radeon at all — skip it.
+
+---
 
 ## Use
 
@@ -484,8 +522,9 @@ Other switches:
 | `-FastBoot` | skip logos and menus; testing only |
 | `-RayTracing` | enable the structure builder. It prints a warning and should stay off: upstream calls it broken. |
 
-### A note on freezes
-
+<details>
+<summary><b>Why frames freeze, and the trade-off behind the fix</b></summary>
+<br>
 Measured while playing the open world: **763 pipelines were built during play,
 at `make_ms_each=307`**, on 8 workers, and 109 frames had draws dropped waiting
 for one. That is what a freeze is here — the frame waiting for the driver to
@@ -516,8 +555,11 @@ still has to build pipelines in play, which needs card memory of its own, and
 being let go and uploaded again, and every re-upload is a read from the disk
 the title lives on.
 
-### A note on keeping memory in RAM
+</details>
 
+<details>
+<summary><b>Keeping memory in RAM, and why the commit fix was not enough</b></summary>
+<br>
 The engine has `SCARLETT_KEEP_RAM_GB`, and its own comment describes a 32 GB
 machine: "when the PC ran low, Windows cut its working set from 15 GB to 2 GB
 at once and the game ran at half speed for minutes while it read its memory
@@ -539,8 +581,11 @@ Two things follow, and the profile does both:
   of host texture copies on a machine with 32 GB of RAM. It is now the lower
   of the commit tier and a sixth of installed RAM, which gives 5,436 MB here.
 
-### A note on `preload`
+</details>
 
+<details>
+<summary><b>What `preload` actually builds, and why it is iterative</b></summary>
+<br>
 `scarlett preload --all` runs `shaders` then `warm` over every pipeline in the
 runtime's own book, each in its own process. The result is retained by the D3D12
 and driver implicit shader cache, so the title does not stop to compile while
@@ -560,8 +605,11 @@ pipelines the title has already asked for, so this is iterative: play further,
 the book grows, preload again. There is no catalogue of "all shaders" to build
 ahead of time.
 
-## Security and privacy
+</details>
 
+<details>
+<summary><b>Security and privacy</b></summary>
+<br>
 - The scripts are PowerShell and readable end to end. Read them before running
   them; they change a system setting (the page file) and need Administrator for
   that one step only.
@@ -576,6 +624,10 @@ ahead of time.
 - `-ExecutionPolicy Bypass` appears in the documented commands because these are
   unsigned local scripts. If you would rather not, `Unblock-File` them and set
   the policy for your user instead.
+
+</details>
+
+---
 
 ## License
 
