@@ -13,7 +13,8 @@
 #   -NoLaunch            stop after the shader/preload step
 #   -Measure             frame line + CPU log, to see where a frame goes
 #   -Capture             save PNGs of presented frames into profileogsptures
-#   -CaptureWindow s     <from>,<to>[,<every>] seconds after the world starts
+#   -CaptureWindow spec  <from>,<to>,<every>: from and to are SECONDS after the
+#                        world starts, every is a FRAME COUNT, not seconds
 #   -SpareBlocks <n>     empty texture blocks kept ready, 64 MiB each
 #   -SeriesS             Series S profile (less memory, the title asks for less)
 #   -SkipShaders         skip shader translation
@@ -113,6 +114,14 @@ param(
     # --features diagnostics.
     [switch]$Capture,
     # <from>,<to>[,<every>] seconds after the world's first heavy frame.
+    # <from>,<to>,<every>. from and to are seconds after the world starts;
+    # **every is a frame count, not seconds**. The engine's rule is
+    # `(from..=to).contains(&seconds) && n.is_multiple_of(every)`, where n is
+    # the frame number, so `0,600,5` means every fifth frame -- about two PNGs
+    # a second at these frame rates, not one every five seconds. A run here
+    # wrote 836 images that way and cost real frame time while playing, which
+    # made its own frame-rate figures worthless. The default is one frame in
+    # 600: roughly one a minute at 10 fps.
     [string]$CaptureWindow = '0,900,600',
     # Empty texture blocks kept ready, 64 MiB each, clamped to 64 by the
     # engine. 0 picks from whether a preload has been run.
@@ -829,7 +838,16 @@ if ($Capture) {
     $env:SCARLETT_CAPTURE               = $shots
     $env:SCARLETT_CAPTURE_WORLD         = '1'
     $env:SCARLETT_CAPTURE_WORLD_SECONDS = $CaptureWindow
-    Write-Host ("Captures         {0}  (window {1} s)" -f $shots, $CaptureWindow) -ForegroundColor Cyan
+    $cw = $CaptureWindow -split ','
+    $every = if ($cw.Count -ge 3) { [int]$cw[2] } else { 1 }
+    Write-Host ("Captures         {0}" -f $shots) -ForegroundColor Cyan
+    Write-Host ("                 seconds {0} to {1}, one frame in {2}" -f $cw[0], $cw[1], $every) -ForegroundColor Cyan
+    # Saving a PNG of a 4K frame costs milliseconds and megabytes. Below about
+    # one frame in 100 that is no longer a measurement aid; it changes what is
+    # being measured, and the run's own frame rate stops meaning anything.
+    if ($every -lt 100) {
+        Write-Warning ("One frame in $every is frequent enough to cost real frame time. The run's own frame-rate figures will not be usable. Pass -CaptureWindow with a larger third number, e.g. '{0},{1},600', if you want to measure speed in the same run." -f $cw[0], $cw[1])
+    }
 }
 
 # -- RDNA 2 -----------------------------------------------------------------
