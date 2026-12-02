@@ -69,6 +69,46 @@ Recorded so nobody spends a run on them again:
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
 
+## 0.3.2 — 2026-12-02
+
+Cloned XCL, Five Star Recomp and TuxBox and pointed the launcher at them. The
+detection paths had been inferred from READMEs rather than read from the code,
+and building XCL found three more defects. All of it is corrected here.
+
+### Fixed
+
+- **The D3D12 Agility SDK check ran for every runtime**, so XCL was stopped by
+  a ScarlettPort requirement before it started. Gated to ScarlettPort.
+- **TuxBox was in the runtime table and should never have been.** It is not a
+  launcher: its `build.py` produces DLLs that sit beside the game, which then
+  runs under Windows or Proton directly, and the only executable in its
+  workspace is `xshader`, a shader compiler. There is no `tuxbox run` and no
+  `tuxbox.exe`. Removed from the script, the window and the README.
+- **Five Star Recomp's build paths said net8.0 and net9.0.** Its
+  `Directory.Build.props` targets `net10.0`. The build also fails here for an
+  unrelated reason: it wants SDK 10.0.203 and this machine has 8.0.428.
+- **The runtime was only named in the launch banner**, so `-NoLaunch` exited
+  before showing which one had been detected.
+- A `catch` left over from a signature change returned `false` from a method
+  that now returns a string.
+
+### Added
+
+- `-GetD3D12` fetches the Agility SDK from Microsoft's NuGet package into the
+  runtime's folder. The DLLs are deliberately **not** committed here:
+  upstream's own `BUILDING.md` says "do not commit these DLLs", and a
+  repository whose protection is that it holds no binaries should not start
+  holding one for convenience.
+- Detection tries several candidate paths per runtime, since a built binary
+  does not always sit at the repository root.
+
+### Verified
+
+XCL builds (`cargo build --release -p xcl`, 15,043,584 bytes) and the script
+reports `Runtime XCL` with `Tuning none` and the three lines saying what it
+does and does not apply. Only the plumbing was tested; XCL reads no
+`SCARLETT_*` value and no performance claim is made for it.
+
 ## 0.3.1 — 2026-12-02
 
 ### Added
