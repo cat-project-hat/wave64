@@ -7,7 +7,7 @@
 [![licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#hardware)
 [![gpu](https://img.shields.io/badge/GPU-AMD%20RDNA%202%20or%20newer-ED1C24)](#hardware)
-[![measured](https://img.shields.io/badge/pipelines%20refused-1,402%20%E2%86%92%200-4EC16F)](#what-it-does-in-numbers)
+[![measured](https://img.shields.io/badge/pipelines_refused-1402_to_0-4EC16F)](#what-it-does-in-numbers)
 
 </div>
 
