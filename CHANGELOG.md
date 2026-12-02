@@ -36,6 +36,12 @@ measured on the single machine described in the README; figures marked
   the Microsoft PC GDK, without which every GDK call fails, and BCPack tables,
   without which BC3, BC6H and BC7 pages stay undecoded *(here)*. It has still
   not been run on a title, and the README says so.
+- The PC GDK installs from winget as `Microsoft.Gaming.GDK` (2610.0.9661) and
+  puts the 64-bit library at `Microsoft GDK\261000\windows\lib\x64`, which is
+  where Five Star's locator looks. With it, its `doctor` passes every check here
+  but the BCPack tables, which stay a warning on purpose: they are Microsoft's
+  format data, cannot be derived from a dump, and neither Five Star nor wave64
+  ships them *(here)*.
 
 ## 0.3.3 — 2026-12-02
 

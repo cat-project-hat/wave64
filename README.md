@@ -405,14 +405,31 @@ of the two you are getting rather than letting you assume.
 
 Five Star was built here from source with .NET SDK 10.0.404, and its own
 `fivestar doctor` reads a Series X dump and names the title and version
-correctly. It then stops on its own prerequisites, not on anything wave64 does:
-it wants the [Microsoft PC GDK](https://github.com/microsoft/GDK) installed,
-without which every GDK call fails, and BCPack tables, without which BC3, BC6H
-and BC7 pages stay undecoded. So wave64 will find it and hand it the folder,
-and what happens after that is between you and those two prerequisites. The
-earlier `src\FiveStar.Cli\bin\Release\net8.0` paths in this file were guesses
-and were wrong: that repository uses the artifacts output layout, so nothing
-lands under `src\...\bin\Release` at all.
+correctly. Its prerequisites are its own, not anything wave64 does, and after
+installing the [Microsoft PC GDK](https://github.com/microsoft/GDK) its `doctor`
+passes every check here but one:
+
+| check | state here |
+|---|---|
+| dump, loader, `dxc`, disk, Windows | ok |
+| GDK (`xgameruntime.lib`, x64) | ok — `Microsoft GDK\261000\windows\lib\x64` |
+| BCPack tables | **warn**, and it stays that way |
+
+The GDK is the 64-bit `xgameruntime.lib` that names the GDK thunks; without it
+every GDK call fails. It is a proprietary Microsoft SDK under its own
+[EULA](https://aka.ms/GDK_EULA), a multi-gigabyte install, and
+`winget install Microsoft.Gaming.GDK` puts the library where Five Star looks.
+
+The BCPack tables are the one wave64 will not solve for you. Without them BC3,
+BC6H and BC7 pages stay undecoded and BC4 and BC5 decode only approximately, so
+the loader writes placeholder blocks. They are Microsoft's format data, they
+cannot be derived from a dump, and Five Star refuses to ship them in any form.
+**wave64 does not ship them either** — same reason this repository holds nothing
+title-derived. You supply that file yourself or you accept the placeholders.
+
+The earlier `src\FiveStar.Cli\bin\Release\net8.0` paths in this file were
+guesses and were wrong: that repository uses the artifacts output layout, so
+nothing lands under `src\...\bin\Release` at all.
 
 [TuxBox](https://github.com/brcly/TuxBox) is **not** in that table, and an
 earlier version of this file wrongly said it was. It is not a launcher: its
