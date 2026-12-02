@@ -206,8 +206,39 @@ The allocator half moved the region count 5.8% and host private 0.6%, which is
 inside the variation between two runs.
 
 The switch is kept, opt-in and off by default, so the measurement can be
-repeated elsewhere. **It is not a memory saving, and the 24 GB of host-side
-memory remains unexplained and unreduced.**
+repeated elsewhere. **It is not a memory saving.**
+
+### Where the 24 GB probably is: the card's own memory
+
+Not measured yet, but the arithmetic is specific enough to be worth writing
+down and testing.
+
+WDDM charges a process's video-memory allocations to its commit, so the card's
+memory counts against RAM plus the page file. XCL's notes record hitting
+exactly this, with their own figures. In the same run as the table above:
+
+| | |
+|---|---|
+| Texture queue in use on the card | 13,414–13,424 MB |
+| Against a line of | 13,145 MB |
+| Card budget (`SCARLETT_VRAM_BUDGET_MB`) | 13,913 MB |
+| Host-address private | 24,388 MB |
+| Named host buckets (copies 4,639 + containers 188 + shaders 120) | ≈ 4,947 MB |
+| **Left over** | **≈ 19,441 MB** |
+
+The card's 13.4 GB plus a few GB of the layer's heap, stacks and the driver's
+command memory accounts for that remainder closely. If it holds, the card's
+memory is not free on this machine: it is taken twice, once on the card and
+once against the 32 GB of RAM, which is why the process sits at 51 GB committed
+with 1 GB of physical RAM free.
+
+`-CardBudgetMb <n>` exists to test it. The figure to watch is *host addresses …
+private* in the process memory line, which should fall by about as much as the
+budget does. The cost would be texture residency: a smaller budget means more
+streaming, and the streaming latency table above says what that costs on each
+drive.
+
+**Untested.** It is a hypothesis with arithmetic behind it, not a result.
 
 ## What did not pay
 

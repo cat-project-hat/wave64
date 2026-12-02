@@ -166,6 +166,26 @@ param(
     # it again later, which is host work. Measure both with -Measure before
     # keeping it.
     [switch]$LeanMemory,
+
+    # Override the card budget the profile works out from the card's own size.
+    # This exists to test one hypothesis, and it is worth stating because it
+    # may be the largest single thing wrong with memory here.
+    #
+    # WDDM charges a process's video-memory allocations to its commit, so the
+    # card's memory counts against RAM plus the page file. XCL's notes describe
+    # hitting exactly this and give figures for it. The arithmetic here fits:
+    # with the world loaded the texture queue sat at 13,414-13,424 MB in use
+    # against a 13,145 MB line, while host-address private memory was 24,388 MB
+    # of which the named buckets (host copies 4,639 MB, shader containers
+    # 188 MB, translated shaders 120 MB) account for about 5 GB. The ~19 GB
+    # left over is close to the card's 13.4 GB plus a few GB of the layer's
+    # heap and the driver's command memory.
+    #
+    # If that is right, lowering this frees host commit roughly one for one,
+    # and costs texture residency on the card instead. UNTESTED: the number to
+    # watch is "host addresses ... private" in the process memory line, which
+    # should fall by about as much as the budget does.
+    [int]$CardBudgetMb = 0,
     # Read a texture's memory for a refresh without the mapping lock. The
     # engine's fast path is epoch-guarded: it reads the change counter before
     # and after, bails out if it moved or if the read failed, leaves streamed
@@ -548,6 +568,7 @@ if ($cardMB -gt 0) {
     # from the disk the title lives on.
     $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.85 } else { 0.70 }
     $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
+    if ($CardBudgetMb -gt 0) { $vramBudgetMB = [Math]::Max(2048, $CardBudgetMb) }
     Write-Host ("Card memory      {0,8} MB  ({1})" -f $cardMB, $vendor)
 } else {
     # Unknown card: let the engine use the system's own budget rather than
