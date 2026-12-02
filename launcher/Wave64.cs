@@ -420,7 +420,7 @@ namespace Wave64
                 ListLazy       = Settings.Flag("ListLazy", false),
                 Lockless       = Settings.Flag("Lockless", false),
                 PartialWritten = Settings.Flag("PartialWritten", true),
-                FrontSift      = Settings.Flag("FrontSift", true),
+                FrontSift      = Settings.Flag("FrontSift", false),
                 GpuDetile      = Settings.Flag("GpuDetile", true),
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
@@ -444,7 +444,7 @@ namespace Wave64
             Settings.Flag("ListLazy", ListLazy, false);
             Settings.Flag("Lockless", Lockless, false);
             Settings.Flag("PartialWritten", PartialWritten, true);
-            Settings.Flag("FrontSift", FrontSift, true);
+            Settings.Flag("FrontSift", FrontSift, false);
             Settings.Flag("GpuDetile", GpuDetile, true);
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
@@ -468,7 +468,7 @@ namespace Wave64
             if (ListLazy)     a.Add("-ListLazy");
             if (Lockless)     a.Add("-Lockless");
             if (!PartialWritten) a.Add("-NoPartialWritten");
-            if (!FrontSift)      a.Add("-NoFrontSift");
+            if (FrontSift)       a.Add("-FrontSift");
             if (!GpuDetile)      a.Add("-NoGpuDetile");
             if (Capture)
             {
@@ -503,7 +503,7 @@ namespace Wave64
             if (ListLazy) bits.Add("lazy lists");
             if (Lockless) bits.Add("lockless refresh");
             if (!PartialWritten) bits.Add("no partial re-read");
-            if (!FrontSift) bits.Add("no front sift");
+            if (FrontSift) bits.Add("front sift");
             if (!GpuDetile) bits.Add("detile on the PC");
             return string.Join("  \u00b7  ", bits.ToArray());
         }
@@ -899,7 +899,7 @@ namespace Wave64
             Check("Lazy host lists", "Unmeasured, and off in the engine. Each title list otherwise holds a host list at all times with two command allocators; with this on, lists the title does not reset hold nothing. A memory candidate, not a speed one.",
                   () => o.ListLazy, v => o.ListLazy = v);
 
-            Check("Sift out refreshes that copy nothing", "On. The engine leaves this off. With very many refreshes in front of a submission it sifts out the ones known to copy nothing before asking the write watch, instead of asking about all of them. A run here measured 1.4 ms sifting and 9.3 ms copying on the threads per frame, about a fifth of a 41.2 ms frame, with the ahead-asking covering 0 ranges because it was off. This is the clearest resource saving found so far, and it is not yet verified.",
+            Check("Sift out refreshes that copy nothing", "Off, as the engine has it. This was on here for one release, reasoned from the engine's own words that without it the asking ahead takes all of them. The measurement disproved that: off, 1.40 ms sifting and 9.31 ms copying on the threads; on, 1.02 ms sifting and 12.51 ms copying — and the asking ahead covered ZERO ranges either way, so there was never any waste for the sift to remove. Kept here so the measurement can be repeated on other hardware. The copying figures are not a clean A/B, since the second run was also a Series X with more refreshes in it, so read them as no benefit found rather than a 3 ms cost.",
                   () => o.FrontSift, v => o.FrontSift = v);
 
             Check("Detile title textures on the card", "On. The engine leaves this off, so every changed title texture is walked element run by element run on the PC. A run here measured 3.0-4.1 ms a frame for 14.6-31.5 textures on the PC and 0 dispatches on the card, with the card about 62% busy, 26.6 ms of a 41.2 ms frame. Only the layout's address arithmetic moves; the PC still asks the write watch, hashes the memory and copies it whole. The engine's own note is that a unit test compares the two byte for byte, and that it handles linear and every mode without pipe or bank XOR — the only modes this title's textures used here. If the shader cannot be made the engine detiles on the PC anyway. Turn it off if a texture ever comes out wrong.",

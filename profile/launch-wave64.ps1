@@ -134,11 +134,11 @@ param(
     # the engine's every-30th-frame default. Only worth it if you would rather
     # have the frame time than a correct close-up.
     [switch]$NoPartialWritten,
-    # Stop sifting out the refreshes known to copy nothing before the write
-    # watch is asked ahead, going back to the engine's default of asking about
-    # all of them. Only worth it if the sift itself proves to cost more here
-    # than the copies it avoids.
-    [switch]$NoFrontSift,
+    # Sift out the refreshes known to copy nothing before the write watch is
+    # asked ahead. Off, as upstream has it, and measured here to do nothing --
+    # see the block that reads this for the figures. Kept as a switch so the
+    # measurement can be repeated on other hardware rather than taken on trust.
+    [switch]$FrontSift,
     # Detile title textures on the PC instead of on the card. The engine's
     # own note is that the card path moves only the address arithmetic of
     # the layout, that a unit test compares it with the PC path byte for
@@ -158,7 +158,7 @@ param(
     #
     # Why it is not on by default: a resting block counts as written at every
     # asking, so it is copied at each refresh that takes it. That is the
-    # opposite trade from -NoFrontSift, which is on and sifts out refreshes
+    # opposite trade from -FrontSift, which sifts out refreshes
     # known to copy nothing. The two pull against each other, and which wins
     # here is a measurement, not a guess. Nothing is missed either way: the
     # engine states a resting block is read-only again at the first asking
@@ -669,14 +669,23 @@ $env:SCARLETT_TEXTURE_CATCHUP     = '1'
 if (-not $NoPartialWritten) { $env:SCARLETT_PARTIAL_WRITTEN = '1' }
 # Off in the engine. Its own words: with very many refreshes in front of a
 # submission, "those known to copy nothing are sifted out on all threads before
-# the write watch is asked ahead ... Without it the asking ahead takes all of
-# them, and each is sifted beside the others' copies." That is the waste the
-# frame line shows: 9,451 of 10,522 items known to copy nothing. A run here
-# measured 1.12-1.40 ms sifting and 8.64-9.31 ms copying on the threads per
-# frame, about a fifth of a 41.2 ms frame, with the ahead-asking over 0 ranges
-# because this is off. It only bites where refreshes already run in front of
-# submissions, which the same line shows they do. `-NoFrontSift` turns it off.
-if (-not $NoFrontSift) { $env:SCARLETT_FRONT_SIFT = '1' }
+# Sifting out the refreshes known to copy nothing before the write watch is
+# asked ahead. This was on by default here for one release, on the reasoning
+# that the engine's own words -- "without it the asking ahead takes all of
+# them" -- named the waste the frame line showed, 9,451 of 10,522 items known
+# to copy nothing. That reasoning was wrong, and the measurement says so:
+#
+#   off:  1.40 ms sifting, 9.31 ms copying on the threads, 0 ranges asked ahead
+#   on:   1.02 ms sifting, 12.51 ms copying on the threads, 0 ranges asked ahead
+#
+# The sift exists to lighten the asking ahead, and the asking ahead covers
+# **zero ranges** here either way, so there was never any waste for it to
+# remove. It is off again, as upstream has it. `-FrontSift` turns it on for
+# anyone wanting to repeat the measurement on other hardware; the copying
+# figures above are not a clean A/B, because the second run was also a Series X
+# with more refreshes in it (8,189 items against 7,863), so read them as "no
+# benefit found", not as "it costs 3 ms".
+if ($FrontSift) { $env:SCARLETT_FRONT_SIFT = '1' }
 
 # Detiling on the card. Off upstream, so every changed title texture is
 # walked element run by element run on the submitting thread and on the
