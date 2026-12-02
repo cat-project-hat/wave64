@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" role="img" aria-label="Two measured charts: streaming latency per folder, and where a frame's time goes">
+  <title>Where the time goes</title>
+  <desc>Top: milliseconds per streaming request per folder, NVMe against a mechanical drive. Bottom: the graphics card's share of a frame against the host's. Both measured; figures in MEASUREMENTS.md.</desc>
+  <style>
+    .t  { font: 600 15px system-ui, -apple-system, Segoe UI, sans-serif; fill: #c9d1d9; }
+    .s  { font: 400 11.5px system-ui, -apple-system, Segoe UI, sans-serif; fill: #8b949e; }
+    .l  { font: 400 12px ui-monospace, SFMono-Regular, Consolas, monospace; fill: #c9d1d9; }
+    .v  { font: 600 12px ui-monospace, SFMono-Regular, Consolas, monospace; fill: #c9d1d9; }
+    .fast { fill: #3fb950; }
+    .slow { fill: #d29922; }
+    .card { fill: #3fb950; }
+    .host { fill: #f85149; }
+    .ax { stroke: #30363d; stroke-width: 1; }
+  </style>
+  <rect width="880" height="470" fill="#0d1117"/>
+
+  <text class="t" x="28" y="34">Streaming: milliseconds per request, world loaded</text>
+  <text class="s" x="28" y="52">Same title, same run. The only difference is which drive the folder sits on.</text>
+
+  <g transform="translate(28,70)">
+    <line class="ax" x1="150" y1="0" x2="150" y2="216"/>
+
+    <text class="l" x="142" y="16"  text-anchor="end">pack\story000</text>
+    <rect class="fast" x="150" y="5"  width="5"   height="14" rx="2"/>
+    <text class="v" x="163" y="16">0.94</text>
+    <text class="s" x="205" y="16">NVMe</text>
+
+    <text class="l" x="142" y="40" text-anchor="end">pack\core_bvh4</text>
+    <rect class="fast" x="150" y="29" width="9"   height="14" rx="2"/>
+    <text class="v" x="167" y="40">1.61</text>
+    <text class="s" x="209" y="40">NVMe</text>
+
+    <text class="l" x="142" y="64" text-anchor="end">data\ttdb</text>
+    <rect class="fast" x="150" y="53" width="14"  height="14" rx="2"/>
+    <text class="v" x="172" y="64">2.55</text>
+    <text class="s" x="214" y="64">NVMe — 59.3% of all bytes read</text>
+
+    <text class="l" x="142" y="96" text-anchor="end">packs.rpf</text>
+    <rect class="slow" x="150" y="85" width="126" height="14" rx="2"/>
+    <text class="v" x="284" y="96">22.60</text>
+    <text class="s" x="332" y="96">mechanical</text>
+
+    <text class="l" x="142" y="120" text-anchor="end">levels.rpf</text>
+    <rect class="slow" x="150" y="109" width="134" height="14" rx="2"/>
+    <text class="v" x="292" y="120">23.97</text>
+    <text class="s" x="340" y="120">mechanical — 28.1% of bytes, 70.92 GiB, no room to move it</text>
+
+    <text class="l" x="142" y="144" text-anchor="end">anim.rpf</text>
+    <rect class="slow" x="150" y="133" width="174" height="14" rx="2"/>
+    <text class="v" x="332" y="144">31.12</text>
+    <text class="s" x="380" y="144">mechanical</text>
+
+    <text class="l" x="142" y="168" text-anchor="end">navmeshes.rpf</text>
+    <rect class="slow" x="150" y="157" width="233" height="14" rx="2"/>
+    <text class="v" x="391" y="168">41.61</text>
+    <text class="s" x="439" y="168">mechanical</text>
+
+    <text class="l" x="142" y="192" text-anchor="end">audio.rpf</text>
+    <rect class="slow" x="150" y="181" width="287" height="14" rx="2"/>
+    <text class="v" x="445" y="192">51.28</text>
+    <text class="s" x="493" y="192">mechanical</text>
+
+    <text class="s" x="150" y="212">9.4× on the folder that carries most of the reads. 128 IOPS against 1,566 on random 64 KiB reads.</text>
+  </g>
+
+  <text class="t" x="28" y="330">A frame: what the graphics card does, and what it waits for</text>
+  <text class="s" x="28" y="348">Range over the same run, 681 to 5,552 draws a frame. The card is not the bottleneck.</text>
+
+  <g transform="translate(28,364)">
+    <text class="l" x="142" y="20" text-anchor="end">on the card</text>
+    <rect class="card" x="150" y="9" width="46" height="16" rx="2"/>
+    <text class="v" x="204" y="21">0.1 – 9.4 ms</text>
+
+    <text class="l" x="142" y="52" text-anchor="end">frame time</text>
+    <rect class="host" x="150" y="41" width="660" height="16" rx="2"/>
+    <text class="v" x="158" y="53" fill="#0d1117">60 – 141 ms</text>
+
+    <text class="s" x="150" y="80">Of which page guards alone are 38.9 ms a frame: 21.8 waiting, 17.1 changing protections.</text>
+    <text class="s" x="150" y="96">No switch tested here reduces them. Every figure: MEASUREMENTS.md</text>
+  </g>
+</svg>

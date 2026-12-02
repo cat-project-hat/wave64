@@ -2,6 +2,8 @@
 
 <img src="assets/boot.svg" alt="wave64" width="420">
 
+<img src="assets/where-the-time-goes.svg" alt="Streaming latency per folder on NVMe against a mechanical drive, and the graphics card's share of a frame against the host's" width="820">
+
 **Runs an Xbox Series title on a Radeon PC without the memory wall.**
 
 [![licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
