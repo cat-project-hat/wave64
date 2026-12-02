@@ -23,6 +23,20 @@ instead of naming environment variables.
 > run per figure. Where a number comes from another project it says so and names
 > their hardware. Where something was not measured, it says that too.
 
+## Project status
+
+<!-- Structured for readers and for trackers that re-read this file. Figures
+     are this project's own, on the machine named below. Numbers quoted from
+     other projects appear further down and always name their hardware. -->
+
+| | |
+|---|---|
+| **Stage** | In control — the open world loads and is playable |
+| **Frame rate** | 14.8 fps median in the open world (76 samples); 10th percentile 11.5, worst 4.8, best 28.7. 30 fps in menus and the intro, which is the title's own cap. |
+| **Tested on** | AMD RX 6900 XT 16 GB · AMD Ryzen 7 5700G (8C/16T) · 32 GB RAM · Windows 11 26300 · title on a SATA hard disk, runtime cache on NVMe |
+| **Family** | Independent profile over the ScarlettPort runtime; not a fork |
+| **Not reached** | 60 fps, which is unreachable on this hardware — see [The ceiling](#the-ceiling) |
+
 ## Quick start
 
 ```powershell
