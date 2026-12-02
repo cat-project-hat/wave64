@@ -106,7 +106,9 @@ param(
     [string]$CaptureWindow = '0,900,600',
     # Empty texture blocks kept ready, 64 MiB each, clamped to 64 by the
     # engine. 0 picks from whether a preload has been run.
-    [int]$SpareBlocks = 0
+    [int]$SpareBlocks = 0,
+    # Fetch the D3D12 Agility SDK from Microsoft's NuGet package if it is missing.
+    [switch]$GetD3D12
 )
 $ErrorActionPreference = 'Stop'
 
@@ -136,8 +138,8 @@ $Runtimes = @(
                        # <AssemblyName>fivestar</AssemblyName> in FiveStar.Cli.csproj,
                        # so the name is right but it lands under the build output.
                        Paths = @('fivestar.exe',
-                                 'src\FiveStar.Cli\bin\Release\net8.0\fivestar.exe',
-                                 'src\FiveStar.Cli\bin\Release\net9.0\fivestar.exe',
+                                 'src\FiveStar.Cli\bin\Release\net10.0\fivestar.exe',
+                                 'src\FiveStar.Cli\bin\Release\net10.0\win-x64\fivestar.exe',
                                  'publish\fivestar.exe') }
 )
 # TuxBox is deliberately absent. It is not a launcher: build.py produces DLLs
@@ -174,6 +176,13 @@ if (-not $rt) {
     throw ("No runtime found. Pass -ScarlettDir <folder>, or set SCARLETT_DIR. Looked for: " +
            (($Runtimes | ForEach-Object { $_.Paths[0] }) -join ', '))
 }
+Write-Host ""
+Write-Host ("Runtime          {0}  ({1})" -f $rt.Name, $rt.Dir) -ForegroundColor Cyan
+if (-not $rt.Tuned) {
+    Write-Host "Tuning           none - the SCARLETT_* profile is ScarlettPort's." -ForegroundColor Yellow
+    Write-Host "Applied anyway   page file, working set, memory sampling, measurement." -ForegroundColor Yellow
+    Write-Host "                 Untested on this runtime." -ForegroundColor Yellow
+}
 $Root = $rt.Dir
 $vic  = $rt.Exe
 
@@ -199,9 +208,43 @@ if (-not $Game) {
 if (-not (Test-Path (Join-Path $Game $TitleExe))) { throw "$TitleExe not found in $Game" }
 
 # -- D3D12 Agility SDK ------------------------------------------------------
-$agility = Join-Path $Root 'engine\target\release\D3D12\D3D12Core.dll'
-if (-not (Test-Path $agility)) {
-    throw "D3D12Core.dll missing from engine\target\release\D3D12\. Run: scarlett get-d3d12"
+# ScarlettPort's own requirement, and only its own: checking it for every
+# runtime was wrong and stopped XCL before it started.
+#
+# The two DLLs are Microsoft's, fetched from their NuGet package rather than
+# kept in this repository. Upstream's BUILDING.md says plainly "do not commit
+# these DLLs", and a repository whose protection is that it holds no binaries
+# should not start holding one. -GetD3D12 does the fetch.
+function Install-AgilitySdk([string]$into, [string]$version = '1.614.1') {
+    $tmp = Join-Path $env:TEMP ("agility-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    try {
+        $pkg = Join-Path $tmp 'agility.zip'
+        $url = "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/$version"
+        Write-Host "Fetching the D3D12 Agility SDK $version from nuget.org..." -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing
+        Expand-Archive -Path $pkg -DestinationPath $tmp -Force
+        New-Item -ItemType Directory -Force $into | Out-Null
+        $from = Join-Path $tmp 'build\native\bin\x64'
+        foreach ($f in 'D3D12Core.dll', 'd3d12SDKLayers.dll') {
+            $src = Join-Path $from $f
+            if (-not (Test-Path $src)) { throw "$f is not in the package" }
+            Copy-Item $src (Join-Path $into $f) -Force
+        }
+        Write-Host ("Placed D3D12Core.dll and d3d12SDKLayers.dll in {0}" -f $into) -ForegroundColor Green
+    }
+    finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+if ($rt.Tuned) {
+    $d3dDir  = Join-Path $Root 'engine\target\release\D3D12'
+    $agility = Join-Path $d3dDir 'D3D12Core.dll'
+    if ((-not (Test-Path $agility)) -and $GetD3D12) { Install-AgilitySdk $d3dDir }
+    if (-not (Test-Path $agility)) {
+        throw ("D3D12Core.dll is missing from $d3dDir.`n" +
+               "Run this script once with -GetD3D12 to fetch it from Microsoft's NuGet package, " +
+               "or use ScarlettPort's own: scarlett get-d3d12")
+    }
 }
 
 # ===========================================================================
