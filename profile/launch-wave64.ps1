@@ -108,7 +108,10 @@ param(
     # engine. 0 picks from whether a preload has been run.
     [int]$SpareBlocks = 0,
     # Fetch the D3D12 Agility SDK from Microsoft's NuGet package if it is missing.
-    [switch]$GetD3D12
+    [switch]$GetD3D12,
+    # Leave a submitted host list without one until the title resets it. A
+    # memory candidate, off in the engine and unmeasured here.
+    [switch]$ListLazy
 )
 $ErrorActionPreference = 'Stop'
 
@@ -707,6 +710,22 @@ if ($PipelineWaitMs -ge 0) {
 } else {
     $env:SCARLETT_PIPELINE_WAIT_MS = '750'
 }
+# Candidate, off in the engine and NOT measured here. Every title list holds a
+# host list at all times, recording or not, each with two command allocators
+# that keep their largest recording across a reset. With this on, the lists the
+# title keeps and does not reset hold nothing.
+#
+# Not enabled by default, because a memory saving on the list path has not been
+# shown here and the frame breakdown does not point at it.
+if ($ListLazy) { $env:SCARLETT_LIST_LAZY = '1' }
+
+# Deliberately NOT set: SCARLETT_CUT_WRITES. It reads like an optimisation and
+# is the opposite. It cuts the host list behind a value write so the value
+# lands when the card reaches that point, as on the console - and its own
+# comment says "every such write then ends a host list, and each part is a
+# submission of its own". That is more submissions, not fewer. It belongs in a
+# fix for stale cross-queue reads, not in a speed profile.
+
 $env:SCARLETT_PIPELINE_KEEP_FREE  = '2'   # keep 2 workers for draws that are waiting
 
 Write-Host ("Pipeline wait   {0,8} ms ({1})" -f $env:SCARLETT_PIPELINE_WAIT_MS,

@@ -542,6 +542,7 @@ Other switches:
 | `-PipelineWaitMs <n>` | how long a frame may wait for a pipeline that is not built yet. Default: picked from whether a preload has been run. See below. |
 | `-Capture` | save PNGs of presented frames into `profile\logs\captures`, so the picture can be looked at rather than described. Needs a runtime built with `--features diagnostics`. |
 | `-GetD3D12` | fetch the D3D12 Agility SDK from Microsoft's NuGet package into the runtime's folder, if it is missing. The DLLs are not kept in this repository: upstream's own BUILDING.md says "do not commit these DLLs", and a repository whose protection is that it holds no binaries should not start holding one. |
+| `-ListLazy` | leave a submitted host list without one until the title resets it. A memory candidate: each title list otherwise holds two command allocators at all times. **Off in the engine and unmeasured here.** |
 | `-SpareBlocks <n>` | empty texture blocks kept ready, 64 MiB each. Default: 32 once a preload has filled the library, 16 before. |
 | **Everything above is also in the window** | Open **Settings** on the dashboard: each row says what the setting does and what it costs, choices are kept per user, and the window passes only what differs from the script's own defaults. You never have to type a switch. |
 | `-CaptureWindow <spec>` | `<from>,<to>[,<every>]` seconds after the world's first heavy frame. Default `0,900,600`. A cutscene's shot lands at the same *time* in every run, not the same frame. |

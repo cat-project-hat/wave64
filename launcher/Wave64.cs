@@ -391,7 +391,7 @@ namespace Wave64
     // the game but not configure it.
     class Options
     {
-        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound;
+        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy;
         public int PipelineWaitMs, KeepRamGb, ThinThreads, SpareBlocks;
         public string CaptureWindow, CacheDir;
 
@@ -407,6 +407,7 @@ namespace Wave64
                 Look           = Settings.Flag("Look", true),
                 FileBacked     = Settings.Flag("FileBacked", true),
                 BootSound      = Settings.Flag("BootSound", true),
+                ListLazy       = Settings.Flag("ListLazy", false),
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
                 ThinThreads    = Settings.Number("ThinThreads", 0),
@@ -426,6 +427,7 @@ namespace Wave64
             Settings.Flag("Look", Look, true);
             Settings.Flag("FileBacked", FileBacked, true);
             Settings.Flag("BootSound", BootSound, true);
+            Settings.Flag("ListLazy", ListLazy, false);
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
             Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
@@ -445,6 +447,7 @@ namespace Wave64
             if (FastBoot)     a.Add("-FastBoot");
             if (!Look)        a.Add("-NoLook");
             if (!FileBacked)  a.Add("-NoFileBacked");
+            if (ListLazy)     a.Add("-ListLazy");
             if (Capture)
             {
                 a.Add("-Capture");
@@ -475,6 +478,7 @@ namespace Wave64
             if (RayTracing) bits.Add("ray tracing");
             if (Measure) bits.Add("measuring");
             if (Capture) bits.Add("capturing");
+            if (ListLazy) bits.Add("lazy lists");
             return string.Join("  \u00b7  ", bits.ToArray());
         }
     }
@@ -865,6 +869,9 @@ namespace Wave64
                   () => o.FileBacked, v => o.FileBacked = v);
             TextRow("Runtime cache", "Shaders and pipelines. Keep it on your fastest disk; it grows past a gigabyte.",
                  () => o.CacheDir, v => o.CacheDir = v);
+
+            Check("Lazy host lists", "Unmeasured, and off in the engine. Each title list otherwise holds a host list at all times with two command allocators; with this on, lists the title does not reset hold nothing. A memory candidate, not a speed one.",
+                  () => o.ListLazy, v => o.ListLazy = v);
 
             Head("Diagnostics");
             Check("Measure frames", "Writes the frame line and a CPU log, and a memory sample every five seconds.",
