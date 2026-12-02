@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="#how-the-pieces-fit">How it fits</a> &nbsp;·&nbsp;
   <a href="#what-it-does-in-numbers">Results</a> &nbsp;·&nbsp;
   <a href="#software-to-install">Install</a> &nbsp;·&nbsp;
   <a href="#use">Switches</a> &nbsp;·&nbsp;
@@ -149,6 +150,66 @@ this repository does not host it, fetch it or supply it.** If you do not
 already have it, these scripts have nothing to configure and will say so and
 stop. Names are kept below for attribution, which the GPL requires; the dead
 links have been removed rather than left to rot.
+
+## How the pieces fit
+
+Nothing here emulates anything. The title's own x64 code runs on your CPU;
+only its RDNA 2 GPU code is recompiled. wave64 sits beside that, setting
+values and touching Windows — it is not in the picture path at all.
+
+```mermaid
+flowchart LR
+  U([you]) --> W["wave64.exe<br/><i>window</i>"]
+  W --> S["launch-wave64.ps1<br/><i>the profile</i>"]
+  S -->|"~60 SCARLETT_* values"| R["the runtime<br/><i>ScarlettPort</i>"]
+  S -->|"page file · working set<br/>memory sampling · measurement"| O["Windows"]
+  R -->|"runs as it is"| X["title x64 code<br/><i>native, untouched</i>"]
+  R -->|"recompiled per draw"| G["RDNA 2 GPU code"]
+  O -.->|"commit limit · physical RAM"| R
+```
+
+### What each runtime gets
+
+The tuning is ScarlettPort's. The Windows-level work is not, so the other
+runtimes get it — and the launcher says which of the two you are getting.
+
+```mermaid
+flowchart TB
+  S["launch-wave64.ps1"]
+  S --> A["<b>Windows-level work</b><br/>every runtime"]
+  S --> B["<b>SCARLETT_* tuning</b><br/>ScarlettPort only"]
+  A --> A1["48 GB fixed page file"]
+  A --> A2["minimum working set"]
+  A --> A3["memory samples · frame line"]
+  B --> B1["card budget · texture caps"]
+  B --> B2["worker pools · pipeline wait"]
+  B --> B3["file-backed page pool"]
+  A1 --> P["ScarlettPort · XCL · Five Star"]
+  A2 --> P
+  A3 --> P
+  B1 --> Q["ScarlettPort"]
+  B2 --> Q
+  B3 --> Q
+```
+
+### The two ceilings
+
+This is the whole project in one diagram. A driver compile has to clear both
+floors, and each failure looks completely different on screen. 1,402 pipelines
+died on the left one; a later run lost 2 to the right one.
+
+```mermaid
+flowchart TB
+  P["driver asked to build a pipeline"] --> C{"free commit<br/>over 4,096 MB?"}
+  C -->|no| R1["refused 0x8007000E<br/><i>black screen, missing text</i>"]
+  C -->|yes| M{"free physical RAM<br/>over 1,024 MB?"}
+  M -->|no| R2["throttled<br/><i>frame collapses to 4 fps</i>"]
+  M -->|yes| K["pipeline built"]
+```
+
+The left floor is fixed by the page file, which is why that step is not
+optional. The right one is why the texture cap is sized from installed RAM and
+why the launcher holds a minimum working set.
 
 ## What this is
 
