@@ -4,6 +4,35 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.9 — 2026-12-02
+
+### Added
+
+- `SCARLETT_PARTIAL_WRITTEN=1` is now set, with `-NoPartialWritten` and a
+  launcher checkbox to turn it off. Found while reading a live run against a
+  report of flickering scenery and characters rendering as untextured polygons.
+  The engine leaves it off and its own comment names the symptom exactly: *"a
+  texture streamed into pages mapped with another's bytes was read with those,
+  and kept them for up to 30 frames after its own texels landed: blocks of noise
+  on the shirt of a close-up."* Off, a partly mapped texture is re-read every
+  30th frame only; at the frame rates here that is **over two seconds** of
+  another texture's bytes on a character. On, a write the guards see makes it
+  re-read the next frame. The cost is named upstream — reading around unmapped
+  pages is slow — so this trades frame time for a correct picture, which is this
+  profile's priority. **Not yet verified against the symptom** *(here)*.
+
+### Measured
+
+- **The card-budget and spare-blocks change worked.** The pending comparison
+  finally ran: **14 re-uploads over 77 queue-room samples, 0.18 per sample,
+  against a baseline of 406 over 91 samples, 4.46 per sample** — a 25-fold
+  reduction. Texture-queue usage sat at 2,741 MB against a line of 13,145 MB
+  with `0 refused` by every first-upload room decision, so VRAM pressure is no
+  longer a constraint and was not the cause of the remaining visual faults
+  *(here)*.
+- Dropped draws are no longer a factor either: 4 frames with one dropped draw
+  each, across more than 7,556 frames, over 2 distinct pipeline keys *(here)*.
+
 ## 0.3.8 — 2026-12-02
 
 ### Fixed

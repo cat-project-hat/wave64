@@ -882,6 +882,7 @@ Other switches:
 | `-CaptureWindow <spec>` | `<from>,<to>[,<every>]` seconds after the world's first heavy frame. Default `0,900,600`. A cutscene's shot lands at the same *time* in every run, not the same frame. |
 | `-SkipShaders` | skip shader translation |
 | `-SkipWarm` | skip the pipeline warm-up after translation |
+| `-NoPartialWritten` | stop re-reading a part-loaded texture every frame, back to the engine's every-30th-frame default. On by default here: the engine's own comment says a texture streamed into pages holding another's bytes keeps those bytes for up to 30 frames — "blocks of noise on the shirt of a close-up" — which at these frame rates is over two seconds. Costs frame time, because reading around unmapped pages is slow |
 | `-NoMonitor` | do not write `logs\memory-*.csv` while playing |
 | `-NoFileBacked` | keep the page pool on the Windows page file |
 | `-FillTitle` | a CPU win upstream measures at ~30 ms of a 130 ms frame, with a documented stale-constant risk |

@@ -119,7 +119,11 @@ param(
     # failure. It targets the refreshes, which a frame line here put at 22.1 ms
     # of a 78.8 ms submitting thread. Off in the engine and unmeasured here, so
     # off unless you ask: run it against a run without it before believing it.
-    [switch]$Lockless
+    [switch]$Lockless,
+    # Turn off the per-frame re-read of a partly mapped texture, going back to
+    # the engine's every-30th-frame default. Only worth it if you would rather
+    # have the frame time than a correct close-up.
+    [switch]$NoPartialWritten
 )
 $ErrorActionPreference = 'Stop'
 
@@ -547,6 +551,16 @@ $env:SCARLETT_JOIN_PARTS          = '16'  # merge more reads (default 8)
 $env:SCARLETT_CARD_BUFFERS_MIN_KB = '64'
 $env:SCARLETT_TEXTURE_POOL        = '1'
 $env:SCARLETT_TEXTURE_CATCHUP     = '1'
+# Off in the engine, and its own comment describes the symptom exactly: "a
+# texture streamed into pages mapped with another's bytes was read with those,
+# and kept them for up to 30 frames after its own texels landed: blocks of noise
+# on the shirt of a close-up". Off, a partly mapped texture is re-read every
+# 30th frame only; at the frame rates here that is over two seconds of another
+# texture's bytes on a character. On, a write the guards see makes it re-read
+# the next frame. The cost is real and named upstream: reading around unmapped
+# pages is slow, so this trades frame time for a correct picture. On here
+# because that is this profile's priority, and `-NoPartialWritten` turns it off.
+if (-not $NoPartialWritten) { $env:SCARLETT_PARTIAL_WRITTEN = '1' }
 $env:SCARLETT_PRELUDE_UPLOADS     = '1'
 $env:SCARLETT_SHOW_NEW_LATER      = '1'
 # Upstream's own comment calls leaving this off "a candidate of the flicker at

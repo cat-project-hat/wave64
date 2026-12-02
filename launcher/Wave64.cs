@@ -401,7 +401,7 @@ namespace Wave64
     // the game but not configure it.
     class Options
     {
-        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy, Lockless;
+        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy, Lockless, PartialWritten;
         public int PipelineWaitMs, KeepRamGb, ThinThreads, SpareBlocks;
         public string CaptureWindow, CacheDir;
 
@@ -419,6 +419,7 @@ namespace Wave64
                 BootSound      = Settings.Flag("BootSound", true),
                 ListLazy       = Settings.Flag("ListLazy", false),
                 Lockless       = Settings.Flag("Lockless", false),
+                PartialWritten = Settings.Flag("PartialWritten", true),
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
                 ThinThreads    = Settings.Number("ThinThreads", 0),
@@ -440,6 +441,7 @@ namespace Wave64
             Settings.Flag("BootSound", BootSound, true);
             Settings.Flag("ListLazy", ListLazy, false);
             Settings.Flag("Lockless", Lockless, false);
+            Settings.Flag("PartialWritten", PartialWritten, true);
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
             Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
@@ -461,6 +463,7 @@ namespace Wave64
             if (!FileBacked)  a.Add("-NoFileBacked");
             if (ListLazy)     a.Add("-ListLazy");
             if (Lockless)     a.Add("-Lockless");
+            if (!PartialWritten) a.Add("-NoPartialWritten");
             if (Capture)
             {
                 a.Add("-Capture");
@@ -493,6 +496,7 @@ namespace Wave64
             if (Capture) bits.Add("capturing");
             if (ListLazy) bits.Add("lazy lists");
             if (Lockless) bits.Add("lockless refresh");
+            if (!PartialWritten) bits.Add("no partial re-read");
             return string.Join("  \u00b7  ", bits.ToArray());
         }
     }
@@ -886,6 +890,9 @@ namespace Wave64
 
             Check("Lazy host lists", "Unmeasured, and off in the engine. Each title list otherwise holds a host list at all times with two command allocators; with this on, lists the title does not reset hold nothing. A memory candidate, not a speed one.",
                   () => o.ListLazy, v => o.ListLazy = v);
+
+            Check("Re-read a part-loaded texture every frame", "On. The engine leaves this off, and its own comment names the symptom: a texture streamed into pages still holding another texture's bytes is read with those, and keeps them for up to 30 frames after its own texels land — blocks of noise on the shirt of a close-up. At the frame rates here, 30 frames is over two seconds. On, a write the guards see makes it re-read the next frame. It costs frame time, because reading around unmapped pages is slow. Turn it off if you would rather have the milliseconds than the close-up.",
+                  () => o.PartialWritten, v => o.PartialWritten = v);
 
             Check("Lockless texture refresh", "Unmeasured, and off in the engine. Reads a texture's memory for a refresh without the mapping lock; the engine checks a change counter before and after, gives up if it moved, keeps streamed mip selection on the locked path and falls back to it on any failure. Refreshes cost 22.1 ms of a 78.8 ms submitting thread here, so this is where the time is. It will not get you to 30 fps: removing every one of those milliseconds still leaves 56.7 ms, which is 17.6 fps.",
                   () => o.Lockless, v => o.Lockless = v);
