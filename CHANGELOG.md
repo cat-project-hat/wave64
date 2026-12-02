@@ -4,6 +4,35 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.10 — 2026-12-02
+
+### Added
+
+- `SCARLETT_FRONT_SIFT=1` is now set, with `-NoFrontSift` and a launcher
+  checkbox. Upstream leaves it off. Its own doc comment says that with very
+  many refreshes in front of a submission, the ones known to copy nothing are
+  sifted out on all threads before the write watch is asked ahead, and that
+  *"without it the asking ahead takes all of them"*. That is what the frame
+  line showed *(here)*: of 7,863 items in a flush, 6,752 known to copy
+  nothing, with 9.31 ms a frame copying on the threads, 1.40 ms sifting and
+  the ahead-asking covering **0 ranges**. Not yet verified against the
+  frame rate.
+
+- `SCARLETT_GPU_DETILE=1` is now set, with `-NoGpuDetile` and a launcher
+  checkbox. Upstream leaves it off, so every changed title texture is walked
+  element run by element run on the submitting thread and on the threads that
+  detile ahead. A run *(here)* measured **3.02–4.08 ms a frame for 14.6–31.5
+  textures on the PC, and 0 textures in 0 dispatches on the card**, while the
+  same run had the card about 62% busy — 26.6 ms of a 41.2 ms frame. Only the
+  layout's address arithmetic moves to the card; the PC still asks the write
+  watch, hashes the memory and copies it into the staging buffer whole. The
+  engine states that a unit test compares the card path with the PC path byte
+  for byte on the software adapter, and that it handles linear and every mode
+  without pipe or bank XOR; the only modes this run saw were LINEAR, 4KB_S and
+  64KB_D, all of which it handles. If the shader cannot be made the engine
+  warns and detiles on the PC, so the fallback is the upstream behaviour. Not
+  yet verified against the frame rate.
+
 ## 0.3.9 — 2026-12-02
 
 ### Added

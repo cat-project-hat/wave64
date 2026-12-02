@@ -1,4 +1,4 @@
-# wave64 - an AMD-dedicated profile for the ScarlettPort runtime.
+﻿# wave64 - an AMD-dedicated profile for the ScarlettPort runtime.
 # Tuned for RDNA 2 with 12 GB of card memory or more, and 32 GB of system RAM.
 #
 # Usage: .\launch-wave64.ps1 [-GameDir <folder>] [switches]
@@ -123,7 +123,19 @@ param(
     # Turn off the per-frame re-read of a partly mapped texture, going back to
     # the engine's every-30th-frame default. Only worth it if you would rather
     # have the frame time than a correct close-up.
-    [switch]$NoPartialWritten
+    [switch]$NoPartialWritten,
+    # Stop sifting out the refreshes known to copy nothing before the write
+    # watch is asked ahead, going back to the engine's default of asking about
+    # all of them. Only worth it if the sift itself proves to cost more here
+    # than the copies it avoids.
+    [switch]$NoFrontSift,
+    # Detile title textures on the PC instead of on the card. The engine's
+    # own note is that the card path moves only the address arithmetic of
+    # the layout, that a unit test compares it with the PC path byte for
+    # byte, and that it handles linear and every mode without pipe or bank
+    # XOR. A run here saw only LINEAR, 4KB_S and 64KB_D, all of which it
+    # handles. Use this if a texture ever comes out wrong.
+    [switch]$NoGpuDetile
 )
 $ErrorActionPreference = 'Stop'
 
@@ -561,6 +573,28 @@ $env:SCARLETT_TEXTURE_CATCHUP     = '1'
 # pages is slow, so this trades frame time for a correct picture. On here
 # because that is this profile's priority, and `-NoPartialWritten` turns it off.
 if (-not $NoPartialWritten) { $env:SCARLETT_PARTIAL_WRITTEN = '1' }
+# Off in the engine. Its own words: with very many refreshes in front of a
+# submission, "those known to copy nothing are sifted out on all threads before
+# the write watch is asked ahead ... Without it the asking ahead takes all of
+# them, and each is sifted beside the others' copies." That is the waste the
+# frame line shows: 9,451 of 10,522 items known to copy nothing. A run here
+# measured 1.12-1.40 ms sifting and 8.64-9.31 ms copying on the threads per
+# frame, about a fifth of a 41.2 ms frame, with the ahead-asking over 0 ranges
+# because this is off. It only bites where refreshes already run in front of
+# submissions, which the same line shows they do. `-NoFrontSift` turns it off.
+if (-not $NoFrontSift) { $env:SCARLETT_FRONT_SIFT = '1' }
+
+# Detiling on the card. Off upstream, so every changed title texture is
+# walked element run by element run on the submitting thread and on the
+# threads that detile ahead. A run here measured 3.02-4.08 ms a frame for
+# 14.6-31.5 textures on the PC, with 0.0 textures and 0 dispatches on the
+# card. The card has the room: the same run has it about 62% busy, 26.6 ms
+# of a 41.2 ms frame. With this on the PC still asks the write watch, hashes
+# the memory and copies it into the staging buffer whole -- only the address
+# arithmetic moves. `-NoGpuDetile` turns it off. If the shader cannot be
+# made the engine warns and detiles on the PC anyway, so the fallback is the
+# upstream behaviour.
+if (-not $NoGpuDetile) { $env:SCARLETT_GPU_DETILE = '1' }
 $env:SCARLETT_PRELUDE_UPLOADS     = '1'
 $env:SCARLETT_SHOW_NEW_LATER      = '1'
 # Upstream's own comment calls leaving this off "a candidate of the flicker at
