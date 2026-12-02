@@ -177,11 +177,37 @@ Of those 24 GB, the named buckets cover about 5 GB:
 The rest is the layer's heap and the driver's command memory, and it grows with
 host command lists: 2,459 of them at that point, climbing by about nine a second.
 
-`SCARLETT_TEXTURE_SOFT_MB` was 5,436 while the copies held 4,639 MB, so its
-sweep never fired — the log says so itself: *0 unmapped texture copies let go
-under host pressure (0 MB)*. `-LeanMemory` lowers the cap to two thirds and
-retakes command allocators after 5 s instead of 30. **Not yet measured for its
-effect on frame time**: a copy let go is a copy made again.
+### `-LeanMemory`: measured, and it does nothing
+
+It lowers `SCARLETT_TEXTURE_SOFT_MB` to two thirds and retakes command
+allocators after 5 s instead of 30. Measured with the world loaded, 1,427 to
+1,448 draws a frame:
+
+| | Control | `-LeanMemory` |
+|---|---|---|
+| Private | 29,402 MB | 29,253 MB |
+| Committed | 51,348 MB | 51,458 MB |
+| Address regions | 104,908 | 98,791 |
+| Host-address private | 24,388 MB | 24,232 MB |
+| **Host copies of title memory** | 4,207 blocks, 4,639 MB | 4,378 blocks, **4,992 MB** |
+| Physical RAM free | 1,006 MB | 830 MB |
+
+Nothing moved, and the copies went **up**.
+
+The reason is an error in how the earlier entry above read the log, and it is
+worth stating plainly because the switch was built on it. The cap was applied —
+the profile printed `Texture RAM cap 3624 MB` — and the copies it governs then
+sat at **70 MB in 21 copies**, which the log calls *copies of textures the
+title fills that the host copied into*. The 4,639 MB figure is a different
+bucket, *host copies of title memory*. The cap was never going to touch it at
+any setting, so lowering the cap could not reduce anything.
+
+The allocator half moved the region count 5.8% and host private 0.6%, which is
+inside the variation between two runs.
+
+The switch is kept, opt-in and off by default, so the measurement can be
+repeated elsewhere. **It is not a memory saving, and the 24 GB of host-side
+memory remains unexplained and unreduced.**
 
 ## What did not pay
 
@@ -253,3 +279,4 @@ listed rather than deleted.
 | `-CaptureWindow`'s third number is seconds | It is a frame count. `0,600,5` wrote 1,417 files and 2.5 GB during one session, and made that run's own frame figures unusable |
 | XCL failed on this title: workers exited 1, `0x2`, no image | Its log holds one error in 4,548 s. It translated 99.2% of shaders and built 89.4% of pipelines; the preparation was cancelled, and all 12 workers exiting within 0.1 s is a parent going away, not a failure. The run was never completed |
 | XCL translated 26,400 of 26,503 shaders, 432 fallbacks | 26,285 of 26,503 and 661 fallbacks. The earlier figures were read mid-run |
+| `SCARLETT_TEXTURE_SOFT_MB` caps the 4,639 MB of host copies of title memory, and never fired | It caps a different bucket, *copies of textures the title fills that the host copied into*, which held 70 MB in 21 copies. It did not fire because it is far above that bucket, and no setting of it would have reduced the 4,639 MB. `-LeanMemory` was built on this misreading and shows no effect |
