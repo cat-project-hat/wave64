@@ -107,6 +107,44 @@ matters: at 50 ms the runtime leaves **29 of 592 blocks open, about 5%**. The
 lever barely engages, so it cannot move a 44 ms cost. Whether a much larger
 value engages it is untested; 50 is the value the engine itself A/Bs.
 
+## Flickering scenery
+
+Scenery that flickers between levels of detail is, mechanically, a texture let
+go and read from disk again. The engine counts both halves of that, so it can
+be measured rather than judged by eye.
+
+Over the two runs above, with the world loaded:
+
+| | Control run | `-GuardHot 50` run |
+|---|---|---|
+| Textures let go under card pressure (`SCARLETT_SLOT_EVICT`) | **0** (0 MB) | **0** (0 MB) |
+| Slots put back to waiting | **0** | **0** |
+| Texture copies let go under host pressure | **0** (0 MB) | **0** (0 MB) |
+| Textures uploaded again | 31 | 23 |
+
+The eviction counters are zero, sampled 82 times across the control run. Not
+low — zero. Nothing was let go for lack of room, so nothing was re-read from
+disk for that reason, which is the flicker this project set out to remove.
+
+The re-uploads that do happen have a different cause, and the engine names it:
+*a texture picked by index changed after its upload with nothing to tell of
+it*. Their sizes say what they are:
+
+| Bytes | What that size is | Occurrences |
+|---|---|---|
+| 8,294,400 | 1920 × 1080 × 4 | 3 per run, same slots both runs |
+| 2,211,840 | 1920 × 1152 × 4 | 6 per run, same slots both runs |
+| 176,128 | a 172 KiB texture | 5–10, one or two slots |
+
+Slots 11670–11678 appear identically in both runs. At full-screen sizes these
+are render targets, not scenery, so they are not what a flickering tree is.
+What is left is one or two small textures re-uploaded five to ten times in a
+run.
+
+Measured this way rather than by comparing screenshots: PNG size per frame was
+used earlier as a detail proxy and it is a weak one, since it cannot separate a
+missing texture from a darker scene.
+
 ## Memory
 
 Run `20261202-234207`, while playing. Read from the process's own address space,
