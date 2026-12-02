@@ -4,6 +4,36 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.8 — 2026-12-02
+
+### Fixed
+
+- **Withdrew a wrong claim this file made.** The README said the BCPack tables
+  "cannot be derived from a dump". That repeated Five Star's wording without
+  checking it, and it is not true.
+  [`Ahmet-Dedeler/bcpack-rs`](https://github.com/Ahmet-Dedeler/bcpack-rs)
+  (MIT or Apache-2.0) holds the complete constant tables as JSON. Its rANS
+  entropy tables come from [`microsoft/silicon-rans`](https://github.com/microsoft/silicon-rans)
+  commit `2f6827d`, which **Microsoft publishes under MIT** — the opposite of
+  undistributable — and are attributed in its `THIRD_PARTY_NOTICES.md`. The
+  per-codec dictionaries and rank tables were derived against retail texture
+  pools, with byte-identical output reported against a reference decoder on all
+  35 BC3, 77 BC4, 333 BC5 and 5,167 BC7 chunks across 57 stores; BC1's index
+  codebook is fitted rather than exact (248 of 256 entries agree between two
+  independent fits; held-out median 34.7 dB against a 37.9 dB ceiling)
+  *(upstream)*.
+- Also corrected the inference drawn from that claim. Two obstacles remain and
+  are now stated: Five Star accepts one exact file, checked by size and
+  SHA-256, so a reconstruction must be byte-identical rather than merely
+  correct; and a branch of that project carries a patent note (`US11234023B2`)
+  which this project has not evaluated and is not competent to. Not impossible,
+  as the README wrongly said; not done either.
+- `POMXARK/bcpack-gpu-hlsl`, the GPU decoder that led to this, does **not** by
+  itself close the gap: its README says some 128-bit block-mode dictionary
+  entries remain work in progress, and its 21 bit-exactness tests verify GPU
+  output against its own CPU reference on synthetic assets, not against retail
+  pages. Recorded so the distinction is not lost.
+
 ## 0.3.7 — 2026-12-02
 
 ### Added

@@ -565,12 +565,41 @@ every GDK call fails. It is a proprietary Microsoft SDK under its own
 [EULA](https://aka.ms/GDK_EULA), a multi-gigabyte install, and
 `winget install Microsoft.Gaming.GDK` puts the library where Five Star looks.
 
-The BCPack tables are the one wave64 will not solve for you. Without them BC3,
+The BCPack tables are the one wave64 does not solve for you. Without them BC3,
 BC6H and BC7 pages stay undecoded and BC4 and BC5 decode only approximately, so
-the loader writes placeholder blocks. They are Microsoft's format data, they
-cannot be derived from a dump, and Five Star refuses to ship them in any form.
-**wave64 does not ship them either** — same reason this repository holds nothing
-title-derived. You supply that file yourself or you accept the placeholders.
+the loader writes placeholder blocks. Five Star refuses to ship them, **wave64
+does not ship them either**, and you supply that file yourself or accept the
+placeholders.
+
+> [!NOTE]
+> **An earlier version of this file said those tables "cannot be derived from a
+> dump". That was wrong, and it was this project's claim to get right.** It
+> repeated Five Star's wording without checking it.
+>
+> [`Ahmet-Dedeler/bcpack-rs`](https://github.com/Ahmet-Dedeler/bcpack-rs)
+> (MIT **or** Apache-2.0, so GPL-compatible) states that it decodes BC1, BC3,
+> BC4, BC5 and BC7 and has solved BC6H entropy, and that it holds the complete
+> constant tables as JSON. Two parts matter separately:
+>
+> - **The rANS entropy tables are Microsoft's own public release.** Its
+>   `THIRD_PARTY_NOTICES.md` takes them from
+>   [`microsoft/silicon-rans`](https://github.com/microsoft/silicon-rans) commit
+>   `2f6827d`, which Microsoft publishes under **MIT**. Published under MIT is
+>   the opposite of undistributable.
+> - **The per-codec dictionaries and rank tables were derived**, against retail
+>   texture pools. It reports byte-identical output against a reference decoder
+>   on all 35 BC3, 77 BC4, 333 BC5 and 5,167 BC7 chunks across 57 stores. BC1's
+>   index codebook is *fitted*, not exact: two independent fits agree on 248 of
+>   256 entries, and a held-out check gives a median 34.7 dB against a 37.9 dB
+>   plain-BC1 ceiling.
+>
+> Those are their figures on their hardware, read from their README, not
+> reproduced here. Two things still stand in the way, and neither is solved by
+> the above: Five Star accepts only one exact file, checked by size **and**
+> SHA-256, so a reconstruction has to be byte-identical rather than merely
+> correct; and a branch of that project carries a patent note
+> (`US11234023B2`) that this project has not evaluated and is not competent to.
+> So: not impossible, as this file wrongly said. Not done either.
 
 > [!WARNING]
 > **Its setup wants about 107 GiB, not the 2.8 GiB its own check estimates.**
