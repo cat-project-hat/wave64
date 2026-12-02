@@ -252,10 +252,55 @@ namespace Wave64
         }
     }
 
-    // The folder the person picked, kept per user. Nothing else is stored.
+    // Everything the window can change, kept per user under HKCU\Software\wave64.
+    // Values are strings so the registry stays readable with regedit, and so a
+    // missing value is simply the default rather than a special case.
     static class Settings
     {
         const string Key = @"Software\wave64";
+
+        public static string Get(string name, string fallback = null)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key))
+                    return k == null ? fallback : (k.GetValue(name) as string ?? fallback);
+            }
+            catch { return fallback; }
+        }
+
+        public static void Set(string name, string value)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key))
+                    if (k != null)
+                    {
+                        if (value == null) k.DeleteValue(name, false);
+                        else k.SetValue(name, value);
+                    }
+            }
+            catch { }
+        }
+
+        public static bool Flag(string name, bool fallback)
+        {
+            var v = Get(name);
+            return v == null ? fallback : v == "1";
+        }
+
+        public static void Flag(string name, bool value, bool fallback)
+        {
+            // Only write when it differs from the default, so the registry shows
+            // what was deliberately changed rather than a full dump.
+            Set(name, value == fallback ? null : (value ? "1" : "0"));
+        }
+
+        public static int Number(string name, int fallback)
+        {
+            int n;
+            return int.TryParse(Get(name) ?? "", out n) ? n : fallback;
+        }
 
         public static string GameDir
         {
@@ -309,17 +354,95 @@ namespace Wave64
             }
         }
 
-        public static bool Sound
+        public static bool Sound { get { return Flag("BootSound", true); } }
+    }
+
+    // What the window passes to the script. Every one of these was a
+    // command-line switch and nothing else, which meant the window could start
+    // the game but not configure it.
+    class Options
+    {
+        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound;
+        public int PipelineWaitMs, KeepRamGb, ThinThreads;
+        public string CaptureWindow, CacheDir;
+
+        public static Options Load()
         {
-            get
+            return new Options
             {
-                try
-                {
-                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key))
-                        return k == null || !"0".Equals(k.GetValue("BootSound") as string);
-                }
-                catch { return true; }
+                SeriesX        = Settings.Flag("SeriesX", false),
+                Measure        = Settings.Flag("Measure", false),
+                Capture        = Settings.Flag("Capture", false),
+                RayTracing     = Settings.Flag("RayTracing", false),
+                FastBoot       = Settings.Flag("FastBoot", false),
+                Look           = Settings.Flag("Look", true),
+                FileBacked     = Settings.Flag("FileBacked", true),
+                BootSound      = Settings.Flag("BootSound", true),
+                PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
+                KeepRamGb      = Settings.Number("KeepRamGb", -1),
+                ThinThreads    = Settings.Number("ThinThreads", 0),
+                CaptureWindow  = Settings.Get("CaptureWindow", "0,900,600"),
+                CacheDir       = Settings.Get("CacheDir", @"C:\scarlett-cache"),
+            };
+        }
+
+        public void Save()
+        {
+            Settings.Flag("SeriesX", SeriesX, false);
+            Settings.Flag("Measure", Measure, false);
+            Settings.Flag("Capture", Capture, false);
+            Settings.Flag("RayTracing", RayTracing, false);
+            Settings.Flag("FastBoot", FastBoot, false);
+            Settings.Flag("Look", Look, true);
+            Settings.Flag("FileBacked", FileBacked, true);
+            Settings.Flag("BootSound", BootSound, true);
+            Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
+            Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
+            Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
+            Settings.Set("CaptureWindow", CaptureWindow == "0,900,600" ? null : CaptureWindow);
+            Settings.Set("CacheDir", CacheDir == @"C:\scarlett-cache" ? null : CacheDir);
+        }
+
+        // The switches the script takes. Only what differs from its own
+        // defaults is passed, so the script stays the place the defaults live.
+        public string Switches()
+        {
+            var a = new List<string>();
+            if (SeriesX)      a.Add("-SeriesX");
+            if (Measure)      a.Add("-Measure");
+            if (RayTracing)   a.Add("-RayTracing");
+            if (FastBoot)     a.Add("-FastBoot");
+            if (!Look)        a.Add("-NoLook");
+            if (!FileBacked)  a.Add("-NoFileBacked");
+            if (Capture)
+            {
+                a.Add("-Capture");
+                if (CaptureWindow != "0,900,600") a.Add("-CaptureWindow \"" + CaptureWindow + "\"");
             }
+            if (PipelineWaitMs >= 0) a.Add("-PipelineWaitMs " + PipelineWaitMs);
+            if (KeepRamGb >= 0)      a.Add("-KeepRamGb " + KeepRamGb);
+            if (ThinThreads > 0)     a.Add("-ThinThreads " + ThinThreads);
+            if (!string.IsNullOrEmpty(CacheDir) && CacheDir != @"C:\scarlett-cache")
+                a.Add("-CacheDir \"" + CacheDir + "\"");
+            return string.Join(" ", a.ToArray());
+        }
+
+        // One line for the window, so the current configuration is visible
+        // without opening the dialog.
+        public string Summary()
+        {
+            var bits = new List<string>();
+            bits.Add(SeriesX ? "Series X" : "Series S");
+            bits.Add(PipelineWaitMs >= 0 ? PipelineWaitMs + " ms wait" : "auto wait");
+            if (KeepRamGb == 0) bits.Add("no RAM hold");
+            else if (KeepRamGb > 0) bits.Add(KeepRamGb + " GB held");
+            if (ThinThreads > 0) bits.Add(ThinThreads + " rec. threads");
+            if (!Look) bits.Add("picture fixes off");
+            if (!FileBacked) bits.Add("page pool on the page file");
+            if (RayTracing) bits.Add("ray tracing");
+            if (Measure) bits.Add("measuring");
+            if (Capture) bits.Add("capturing");
+            return string.Join("  \u00b7  ", bits.ToArray());
         }
     }
 
@@ -422,6 +545,8 @@ namespace Wave64
         public string Title = "", Sub = "", Figure = "";
         public Color FigureColor = Palette.Ink;
         public bool Hero;
+        // A button rather than a dashboard tile: accent fill, title centred, no mark.
+        public bool Accent, Center;
         public double Meter = -1;
         public Color MeterColor = Palette.Amd;
         bool hot, down;
@@ -478,6 +603,8 @@ namespace Wave64
                 else
                 {
                     Color fill = !Enabled ? Palette.Strip
+                               : Accent ? (down ? Palette.AmdDeep
+                                           : hot || Focused ? Color.FromArgb(255, 255, 45, 52) : Palette.Amd)
                                : down ? Palette.Tile
                                : hot || Focused ? Palette.TileHot : Palette.Tile;
                     using (var b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -518,10 +645,20 @@ namespace Wave64
             }
 
             using (var f = new Font("Segoe UI Semibold", Hero ? 23f : 11.5f))
-            using (var b = new SolidBrush(ink))
+            using (var b = new SolidBrush(Accent && Enabled ? Color.White : ink))
             {
-                g.DrawString(Title, f, b, r.X + padX - 2, y);
-                y += (int)Math.Ceiling(f.GetHeight(g)) + 6;
+                if (Center)
+                {
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center,
+                                                       LineAlignment = StringAlignment.Center })
+                        g.DrawString(Title, f, b, r, sf);
+                    y = r.Bottom;
+                }
+                else
+                {
+                    g.DrawString(Title, f, b, r.X + padX - 2, y);
+                    y += (int)Math.Ceiling(f.GetHeight(g)) + 6;
+                }
             }
 
             if (Meter >= 0)
@@ -645,6 +782,162 @@ namespace Wave64
         }
     }
 
+    // Every switch the script takes, in a window. Each row says what it does
+    // and what the cost is, because several of these are trade-offs rather than
+    // improvements and a settings page that hides that is worse than no page.
+    class SettingsForm : Form
+    {
+        readonly Options o;
+        readonly Panel body = new Panel { AutoScroll = true, BackColor = Palette.Ground };
+        int y = 8;
+
+        public SettingsForm(Options opts)
+        {
+            o = opts;
+            Text = "wave64 — settings";
+            BackColor = Palette.Ground;
+            ForeColor = Palette.Ink;
+            Font = new Font("Segoe UI", 9f);
+            ClientSize = new Size(620, 640);
+            MinimumSize = new Size(520, 420);
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = false;
+            Icon = AppIcon.Load();
+
+            body.Dock = DockStyle.Fill;
+            Controls.Add(body);
+
+            Head("Picture");
+            Check("Series X profile", "More quality and more memory. Series S renders 1280x720 inside.",
+                  () => o.SeriesX, v => o.SeriesX = v);
+            Check("Picture fixes", "The settings upstream settled on for the picture, which `scarlett run` does not apply by itself. Off is for debugging only.",
+                  () => o.Look, v => o.Look = v);
+            Check("Ray tracing", "Upstream calls the structure builder broken, and the AMD fork that shipped it reported 1.1-1.3 fps. Expect faults.",
+                  () => o.RayTracing, v => o.RayTracing = v);
+
+            Head("Speed and stalls");
+            Number("Pipeline wait (ms)", "Blank for automatic: 200 once a preload has filled the library, 750 when nothing is prebuilt. Higher means freezes while a shader compiles; lower means objects appear a frame or two late.",
+                   () => o.PipelineWaitMs, v => o.PipelineWaitMs = v, -1);
+            Number("Recording threads", "Blank for the profile's own choice, which is 12 from 16 logical CPUs. Taken from AnyXboxX, who measured 8/6/4 at 19.6 fps median against 23.8 for 12/8/6 on their own machine.",
+                   () => o.ThinThreads, v => o.ThinThreads = v, 0);
+
+            Head("Memory");
+            Number("Hold in RAM (GB)", "Blank for half of installed RAM, 0 to turn it off. Stops Windows trimming the title's working set out to the page file; other programs are paged instead.",
+                   () => o.KeepRamGb, v => o.KeepRamGb = v, -1);
+            Check("Page pool on sparse files", "Keeps the title's page pool off the Windows commit limit. Off puts it back on the page file, where it held 3,977 MB of commit for 0 MB resident here.",
+                  () => o.FileBacked, v => o.FileBacked = v);
+            TextRow("Runtime cache", "Shaders and pipelines. Keep it on your fastest disk; it grows past a gigabyte.",
+                 () => o.CacheDir, v => o.CacheDir = v);
+
+            Head("Diagnostics");
+            Check("Measure frames", "Writes the frame line and a CPU log, and a memory sample every five seconds.",
+                  () => o.Measure, v => o.Measure = v);
+            Check("Capture frames", "Saves PNGs of presented frames into profile\\logs\\captures. Needs a runtime built with --features diagnostics.",
+                  () => o.Capture, v => o.Capture = v);
+            TextRow("Capture window", "<from>,<to>[,<every>] seconds after the world's first heavy frame. A cutscene lands at the same time in every run, not the same frame.",
+                 () => o.CaptureWindow, v => o.CaptureWindow = v);
+            Check("Skip logos and menus", "Testing only.", () => o.FastBoot, v => o.FastBoot = v);
+            Check("Boot sound", "The chime on the boot screen.", () => o.BootSound, v => o.BootSound = v);
+
+            var ok = new XTile { Title = "Save", Accent = true, Center = true, Width = 128, Height = 40 };
+            var no = new XTile { Title = "Cancel", Center = true, Width = 128, Height = 40 };
+            ok.Click += (s, e) => { foreach (var a in apply) a(); o.Save(); DialogResult = DialogResult.OK; Close(); };
+            no.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+            var bar = new Panel { Dock = DockStyle.Bottom, Height = 58, BackColor = Palette.Strip };
+            bar.Controls.Add(ok); bar.Controls.Add(no);
+            bar.Resize += (s, e) =>
+            {
+                ok.Location = new Point(bar.Width - 24 - ok.Width, 10);
+                no.Location = new Point(bar.Width - 24 - ok.Width - 12 - no.Width, 10);
+            };
+            Controls.Add(bar);
+            bar.PerformLayout();
+            ok.Location = new Point(bar.Width - 24 - ok.Width, 10);
+            no.Location = new Point(bar.Width - 24 - ok.Width - 12 - no.Width, 10);
+        }
+
+        readonly List<Action> apply = new List<Action>();
+
+        void Head(string text)
+        {
+            y += (y > 8) ? 14 : 0;
+            var l = new Label
+            {
+                Text = text.ToUpperInvariant(), AutoSize = false, Height = 22,
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                ForeColor = Palette.Amd, Left = 22, Top = y, Width = 560,
+            };
+            body.Controls.Add(l);
+            y += 26;
+        }
+
+        Label Why(string why)
+        {
+            var l = new Label
+            {
+                Text = why, AutoSize = false, Font = new Font("Segoe UI", 8.25f),
+                ForeColor = Palette.Faint, Left = 44, Top = y, Width = 540, Height = 32,
+            };
+            body.Controls.Add(l);
+            y += 36;
+            return l;
+        }
+
+        void Check(string label, string why, Func<bool> get, Action<bool> set)
+        {
+            var c = new CheckBox
+            {
+                Text = label, Checked = get(), AutoSize = false,
+                Left = 22, Top = y, Width = 560, Height = 22,
+                ForeColor = Palette.Ink, BackColor = Palette.Ground,
+                FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.5f),
+            };
+            body.Controls.Add(c);
+            y += 24;
+            Why(why);
+            apply.Add(() => set(c.Checked));
+        }
+
+        void Number(string label, string why, Func<int> get, Action<int> set, int auto)
+        {
+            var l = new Label { Text = label, AutoSize = false, Left = 22, Top = y + 4, Width = 220,
+                                Height = 20, ForeColor = Palette.Ink, Font = new Font("Segoe UI", 9.5f) };
+            var t = new TextBox
+            {
+                Left = 250, Top = y, Width = 110, BackColor = Palette.Tile, ForeColor = Palette.Ink,
+                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.5f),
+                Text = get() == auto ? "" : get().ToString(),
+            };
+            var hint = new Label { Text = "blank = automatic", AutoSize = false, Left = 370, Top = y + 4,
+                                   Width = 200, Height = 20, ForeColor = Palette.Faint,
+                                   Font = new Font("Segoe UI", 8.25f) };
+            body.Controls.Add(l); body.Controls.Add(t); body.Controls.Add(hint);
+            y += 26;
+            Why(why);
+            apply.Add(() =>
+            {
+                int n;
+                set(string.IsNullOrWhiteSpace(t.Text) ? auto : (int.TryParse(t.Text.Trim(), out n) ? n : auto));
+            });
+        }
+
+        void TextRow(string label, string why, Func<string> get, Action<string> set)
+        {
+            var l = new Label { Text = label, AutoSize = false, Left = 22, Top = y + 4, Width = 220,
+                                Height = 20, ForeColor = Palette.Ink, Font = new Font("Segoe UI", 9.5f) };
+            var t = new TextBox
+            {
+                Left = 250, Top = y, Width = 320, BackColor = Palette.Tile, ForeColor = Palette.Ink,
+                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.5f), Text = get() ?? "",
+            };
+            body.Controls.Add(l); body.Controls.Add(t);
+            y += 26;
+            Why(why);
+            apply.Add(() => set(t.Text.Trim()));
+        }
+    }
+
     class Shell : Form
     {
         readonly Paths layout = Paths.Resolve();
@@ -657,7 +950,9 @@ namespace Wave64
         readonly XTile verify  = new XTile { Title = "Verify files" };
         readonly XTile pagef   = new XTile { Title = "Fix page file" };
         readonly XTile logs    = new XTile { Title = "Open logs" };
+        readonly XTile settings = new XTile { Title = "Settings" };
         readonly XTile refresh = new XTile { Title = "Refresh" };
+        Options opts = Options.Load();
 
         readonly TextBox output = new TextBox();
         Process running;
@@ -675,11 +970,21 @@ namespace Wave64
             DoubleBuffered = true;
             Icon = AppIcon.Load();
 
-            foreach (var t in new[] { play, runtime, choose, preload, verify, pagef, logs, refresh })
+            foreach (var t in new[] { play, runtime, choose, preload, settings, verify, pagef, logs, refresh })
                 Controls.Add(t);
+            settings.Click += (s, e) =>
+            {
+                using (var f = new SettingsForm(opts))
+                    if (f.ShowDialog(this) == DialogResult.OK)
+                    {
+                        opts = Options.Load();
+                        Append("settings saved: " + opts.Summary());
+                        Refresh2();
+                    }
+            };
 
-            play.Click    += (s, e) => Run("");
-            preload.Click += (s, e) => Run("-Preload -NoLaunch");
+            play.Click    += (s, e) => Run(opts.Switches());
+            preload.Click += (s, e) => Run("-Preload -NoLaunch " + opts.Switches());
             runtime.Click += (s, e) => ChooseRuntime();
             choose.Click  += (s, e) => Choose();
             verify.Click  += (s, e) => Verify();
@@ -770,7 +1075,7 @@ namespace Wave64
             int top = HeaderH + StripH + 14;
 
             bool narrow = ClientSize.Width < 860;
-            var rest = new[] { runtime, choose, preload, verify, pagef, logs, refresh };
+            var rest = new[] { runtime, choose, preload, settings, verify, pagef, logs, refresh };
             int cols = narrow ? 2 : 4;
             int rows = (int)Math.Ceiling(rest.Length / (double)cols);
             int bottom;
@@ -833,6 +1138,8 @@ namespace Wave64
             pagef.Sub  = commitOk ? "Commit limit clears 52 GB" : "Under 52 GB \u2014 fix this first";
             logs.Sub   = "Runs and memory samples";
             refresh.Sub = "Read the figures again";
+            settings.Sub = opts.Summary();
+            settings.Enabled = running == null;
 
             play.Enabled    = ready && running == null;
             preload.Enabled = ready && running == null;

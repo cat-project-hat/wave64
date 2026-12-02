@@ -31,6 +31,55 @@ ScarlettPort's engine source and carries that project's GPL-3.0-or-later terms
 and copyright. It is reproduced here as a patch, not as a fork, and is intended
 for submission upstream.
 
+## Which files are derivative, and which are not
+
+The question "what licence suits this repository" has a factual answer rather
+than a preference, and it depends on this split.
+
+**Derivative of GPL-3.0-or-later sources — must be GPL-3.0-or-later:**
+
+| File | Why |
+|---|---|
+| `patches/0001-file-backed-physical-pages-on-windows.patch` | a diff of `scarlett-hle/src/modules/xmem.rs`. It is that project's source with a change applied. |
+| `profile/launch-wave64.ps1` | carries 118 setting values transcribed from the upstream tables, including the whole of `play.rs`'s `SETTINGS` and the pool sizes from AnyXboxX's `settings.rs`. A single value is a fact; the table is the authors' work. |
+
+**Written here, derived from nothing:**
+
+`launcher/Wave64.cs` (1,373 lines), `launcher/build.ps1`,
+`launcher/make-icon.ps1`, `scripts/check.ps1`,
+`profile/configure-pagefile.ps1`, and the documentation.
+
+The launcher invokes the script as a separate process; it does not link against
+any GPL code.
+
+## So why one licence for everything
+
+The original files could carry something more permissive. They are not
+licensed separately, for two reasons worth stating rather than leaving to be
+inferred:
+
+- Nothing here works without the derivative parts. A permissively licensed
+  launcher whose only purpose is to run a GPL script is a distinction with no
+  practical consequence for anyone receiving it.
+- A mixed-licence repository asks every reader to work out which rule applies
+  to which file. One licence, with this table saying where the obligation
+  comes from, is easier to comply with and harder to get wrong.
+
+Options that were considered and do not apply:
+
+- **AGPL-3.0** — not reachable from GPL-3.0-or-later. "Or later" permits later
+  *versions of the GPL*; the AGPL is a separate licence. Section 13 permits
+  linking the two, not relicensing one as the other. There is also no network
+  use here for it to address.
+- **MIT, Apache-2.0, BSD** — would infringe the copyright of the upstream
+  authors for the two derivative files above.
+- **A licence chosen for legal protection** — no licence governs a third
+  party's copyright, so none affects whether a notice is filed about their
+  work. See `DISCLAIMER.md`.
+
+GPL-3.0-or-later is therefore not a choice made here; it is the obligation the
+derivative files carry, applied to the whole for clarity.
+
 ## No title material
 
 This repository contains no title code, assets or data, and no console SDK
