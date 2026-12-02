@@ -32,7 +32,7 @@ instead of naming environment variables.
 | | |
 |---|---|
 | **Stage** | In control — the open world loads and is playable |
-| **Frame rate** | 14.8 fps median in the open world (76 samples); 10th percentile 11.5, worst 4.8, best 28.7. 30 fps in menus and the intro, which is the title's own cap. |
+| **Frame rate** | 14.4 fps median in the open world over 173 samples; 10th percentile 10.5, 90th 21.6, worst 1.4, best 28.7. 30 fps in menus and the intro, which is the title's own cap. |
 | **Tested on** | AMD RX 6900 XT 16 GB · AMD Ryzen 7 5700G (8C/16T) · 32 GB RAM · Windows 11 26300 · title on a SATA hard disk, runtime cache on NVMe |
 | **Family** | Independent profile over the ScarlettPort runtime; not a fork |
 | **Not reached** | 60 fps, which is unreachable on this hardware — see [The ceiling](#the-ceiling) |
@@ -53,35 +53,46 @@ needs a command line after step 1.
 
 ## What it does, in numbers
 
-One machine, one run per figure, no A/B repeats. Everything here was measured;
-nothing is estimated.
+One machine. Figures below are the aggregate of every cadence sample taken,
+not the best run: an earlier version of this file quoted the most favourable
+one and overstated three lines, which is recorded in the changelog.
 
-| | before the profile | after |
-|---|---|---|
-| **Host pipelines refused** (`0x8007000E`) | **1,402** | **0** |
-| Windows commit limit | 39,784 MB | 81,768 MB |
-| Process private bytes | 26,634 MB | 20,762 MB |
-| Draws dropped in one frame | 478, across 248 pipelines | 1 |
-| Pipelines refused during an offline preload | — | 0, across 88,568 built |
-
-The picture used to stay black and text came out missing because thousands of
-pipelines were never built: free commit fell under the engine's compile floor
-and every driver compile was refused. That is fixed, and the open world runs.
-
-Then, across two full sessions in the open world (254 and 76 cadence samples):
+### What was fixed
 
 | | before | after |
 |---|---|---|
-| median | 15.6 fps | 14.8 fps |
-| 10th percentile | 8.3 fps | **11.5 fps** |
-| worst sample | 1.5 fps | **4.8 fps** |
-| frames over 100 ms, per sample | 7.6 | **6.2** |
-| pipelines built during play, per sample | 4.2 | **2.7** |
+| Host pipelines refused (`0x8007000E`) | **1,402** in one run | **0** in the last three runs |
+| Windows commit limit | 39,784 MB | 81,768 MB |
+| Process private bytes at peak | 26,634 MB | 20,762 MB |
+| Draws dropped in one frame | 478, across 248 pipelines | 1 |
+| Pipelines prebuilt, refused during preload | — | **88,578**, none refused |
 
-**Read that honestly: the median did not improve.** 15.6 to 14.8 is inside the
-spread of two sessions that were not the same route. What moved is the floor —
-the 10th percentile rose by 39% and the worst sample more than tripled. These
-changes made the game steadier, not faster.
+The picture used to stay black and text came out missing because thousands of
+pipelines were never built: free commit fell under the engine's compile floor
+and every driver compile was refused. That is fixed. Between those two states
+one run still refused 2 compute pipelines, under physical-RAM pressure rather
+than commit; that was a second ceiling, addressed separately and not seen
+since.
+
+### What the frame rate did
+
+Open world, 254 samples before and 173 after, same machine, no A/B repeats.
+
+| | before | after | |
+|---|---|---|---|
+| 10th percentile | 8.3 fps | **10.5 fps** | better by 27% |
+| median | 15.6 fps | 14.4 fps | worse by 8% |
+| 90th percentile | 24.4 fps | 21.6 fps | worse by 11% |
+| worst sample | 1.5 fps | 1.4 fps | unchanged |
+| frames over 100 ms, per sample | 7.6 | 7.0 | better by 8% |
+
+**Read that as it is.** One line clearly improved: the 10th percentile, which
+is the bad moments. The median and the 90th percentile went down slightly, the
+worst sample did not move, and the count of long frames barely did. The routes
+were not identical, so differences of this size are not conclusive either way.
+
+What is not in doubt, because it is counted rather than sampled: pipelines
+refused went from 1,402 to 0, and draws dropped in a frame from 478 to 1.
 
 ## Measured on
 
@@ -225,15 +236,8 @@ truncates every translated loop.
 (8 cores / 16 threads), RX 6900 XT 16 GB, 32 GB RAM, Windows 11 26300, title on
 a SATA HDD, runtime cache on an NVMe SSD. One run per figure. No A/B repeats.**
 
-Memory and pipeline behaviour, before and after:
-
-| | Before | After |
-|---|---|---|
-| Windows commit limit | 39,784 MB | 81,768 MB |
-| Host pipelines refused in-game (`0x8007000E`) | 1,402 | 838 after the patch alone |
-| Process private bytes | 26,634 MB | 20,762 MB |
-| Draws dropped in one frame | 478 (248 pipelines) | 1 (1 pipeline) |
-| Pipelines refused during an offline `preload --all` | — | **0**, across 83,549 built of the 83,550 in the book |
+The figures are in [What was fixed](#what-was-fixed) and are not repeated
+here, so the two cannot drift apart.
 
 The mechanism behind the refusals, from the engine's own log:
 
@@ -546,7 +550,7 @@ resumable: stop it and the next run continues from there.
 end** rather than as it goes — so watching that file during a preload is how
 you convince yourself nothing is happening when it is. Watch `warm-done.txt`.
 
-Measured here: 83,549 pipelines warmed with none refused, then the library
+Measured here: 88,578 pipelines warmed with none refused, then the library
 saved in one step, 84 KB to 668 KB, holding 4,078 pipelines made plus 611
 loaded, of which 1,450 are marked to start early. About 35 minutes in all,
 1,224 s of it the library phase.

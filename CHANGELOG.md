@@ -69,6 +69,61 @@ Recorded so nobody spends a run on them again:
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
 
+## 0.3.0 — 2026-12-02
+
+### Corrected
+
+**The 0.2.0 figures were taken from the most favourable run.** Three lines in
+the README overstated the result, and this is what the aggregate of every
+cadence sample says instead:
+
+| | published | actual |
+|---|---|---|
+| 10th percentile | 8.3 → 11.5 fps (+39%) | 8.3 → 10.5 fps (+27%) |
+| worst sample | 1.5 → 4.8 fps | 1.5 → 1.4 fps, unchanged |
+| frames over 100 ms, per sample | 7.6 → 6.2 | 7.6 → 7.0 |
+
+The "after" column had used one 76-sample run; there were 173 samples across
+the runs that qualified. The median also fell, 15.6 to 14.4, and the 90th
+percentile 24.4 to 21.6. The routes were not identical, so differences of that
+size are not conclusive either way — which is now what the README says.
+
+What is not in doubt, because it is counted rather than sampled: pipelines
+refused went from 1,402 to 0, and draws dropped in a frame from 478 to 1.
+
+Two figures also appeared twice in the README with different values: host
+pipelines refused as both "0" and "838 after the patch alone", and the preload
+count as both 88,568 and 83,549. There is now one table and the lower section
+points at it.
+
+### Added
+
+- A **Settings** page with every switch the script takes, kept per user. Each
+  row says what the setting does and what it costs.
+- A **progress bar** for the preload, with a time left measured from the run's
+  own rate in a sliding two-minute window. The two preloads here ran at about
+  2,400 and about 560 pipelines a minute, so a fixed estimate would have been
+  wrong by a factor of four. It says when it is still estimating and when
+  nothing has finished for two minutes.
+- `-SpareBlocks`. The pool of ready texture blocks had been drawn from 391,577
+  times in one session, so it ran dry and uploads allocated instead of
+  reusing. 32 once a preload has filled the library, 16 before.
+- The launcher names the card's vendor, and on a card that is not AMD says
+  plainly that nothing here was measured on it, and what it leaves unused:
+  DLSS, and FSR 3 frame generation which needs DLSS and so never runs on
+  Radeon.
+
+### Changed
+
+- Card budget 85% of the card once the library is warm, up from 78%. The
+  texture queue sat at 11,265 MB of a 12,767 MB budget with about 1,000 MB
+  free, which is the VRAM pressure that makes `SCARLETT_TEXTURE_KEEP` scale
+  its idle timeout down — so textures were let go and "uploaded again
+  first_level=0", which is what a surface that appears coarse and resolves a
+  moment later actually is.
+- `SCARLETT_LATE_WAIT` carried the comment "avoids AMD pipeline stalls".
+  Nothing supports it: `late_stage()` has no vendor condition. Withdrawn.
+
 ## 0.2.0 — 2026-12-02
 
 Measured on the same machine as 0.1.0, playing the open world. Two runs,
