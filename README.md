@@ -1,6 +1,17 @@
-# wave64
+<div align="center">
+
+<img src="assets/wave64.svg" alt="wave64" width="420">
 
 **Runs an Xbox Series title on a Radeon PC without the memory wall.**
+
+[![licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#hardware)
+[![gpu](https://img.shields.io/badge/GPU-AMD%20RDNA%202%20or%20newer-ED1C24)](#hardware)
+[![measured](https://img.shields.io/badge/pipelines%20refused-1,402%20%E2%86%92%200-4EC16F)](#what-it-does-in-numbers)
+
+</div>
+
+---
 
 Every surviving project in this space is tuned for NVIDIA. wave64 is the AMD
 side: a profile and a launcher over the ScarlettPort runtime, plus one patch to
@@ -8,9 +19,23 @@ its engine. Native wave64, a page pool that stays off the Windows commit limit,
 worker pools sized for the card, and a window that asks for what it needs
 instead of naming environment variables.
 
-[![licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
-[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#hardware)
-[![gpu](https://img.shields.io/badge/GPU-AMD%20RDNA%202%20or%20newer-ED1C24)](#hardware)
+> **Measured, not estimated.** Every figure below was taken on one machine, one
+> run per figure. Where a number comes from another project it says so and names
+> their hardware. Where something was not measured, it says that too.
+
+## Quick start
+
+```powershell
+# 1. once, as Administrator, then reboot
+.\profile\configure-pagefile.ps1
+
+# 2. run the launcher and it asks for the rest
+.\launcher\wave64.exe
+```
+
+The window asks for your ScarlettPort folder, then your copy, then offers to
+build the pipelines. Every setting is on its **Settings** page, so nothing here
+needs a command line after step 1.
 
 ## What it does, in numbers
 
