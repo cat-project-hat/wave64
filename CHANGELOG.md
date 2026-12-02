@@ -69,7 +69,7 @@ Recorded so nobody spends a run on them again:
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
 
-## Unreleased
+## 0.2.0 — 2026-12-02
 
 Measured on the same machine as 0.1.0, playing the open world. Two runs,
 before and after, 254 and 76 cadence samples.
@@ -128,3 +128,29 @@ spread of two sessions that were not the same route. What moved is the floor:
 the 10th percentile rose by 39% and the worst sample went from 1.5 fps to 4.8.
 This set of changes made the game steadier, not faster, and the numbers are
 here rather than summarised so that can be checked.
+
+### Changed since the first release
+
+- A **Choose runtime** tile and a **Choose folder** tile, both validated and
+  remembered per user: running the launcher used to answer "ScarlettPort not
+  found ... set SCARLETT_DIR", which is a dead end for someone who has just
+  unzipped a download.
+- `-Capture` writes PNGs of presented frames, so the picture can be looked at
+  rather than described. Used here to check characters, faces, text, lighting
+  and foliage on real frames.
+- An application icon at nine sizes, drawn from the same mark the window
+  paints, and a boot screen with a sound synthesised in code.
+- `LICENSE` is the canonical GPL-3.0 text; it previously held a notice and a
+  reminder to append the text, which was missed, and GitHub reported
+  `NOASSERTION`. `NOTICE.md` carries the copyright and provenance.
+- `DISCLAIMER.md` sets out what is and is not in this repository in terms a
+  reader can verify.
+
+### Upstream
+
+On 2026-12-01 GitHub processed a DMCA notice from Take-Two against
+`ZigZagBoi1/ScarlettPort` and its fork network of 282 repositories. The
+runtime this profile configures is no longer reachable there, along with the
+four projects it descends from or borrows from. This repository is not a fork
+and was not part of that network. Dead links are removed; the names stay, as
+the GPL requires attribution.
