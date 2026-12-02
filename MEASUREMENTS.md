@@ -171,22 +171,36 @@ cost.
 
 ## Another runtime
 
-The same title under XCL instead of ScarlettPort:
+The same title under XCL instead of ScarlettPort. Read from XCL's own log, which
+has **one error line in 4,548 seconds** — the run did not crash and did not hit
+an incompatibility.
 
-| | |
+It reports Xbox Series X (anaconda), 13,824 MiB of title memory, mode advanced,
+and does its shader work in two phases:
+
+| Phase | Result |
 |---|---|
-| Shaders translated | 26,400 of 26,503 (**99.6%**) |
-| Fallbacks | 432 in 14,200 |
-| Result | pipeline workers exited 1, run cancelled, `0x2` |
-| Image produced | none |
+| Translating console shaders | 26,285 of 26,503 records (**99.2%**) |
+| Fallbacks to the HLSL path | 661 |
+| Building pipelines on the driver, 12 workers | 23,703 of 26,503 (**89.4%**) |
+| Outcome | the preparation was **cancelled**, not failed |
 
 Both fallback causes are wave64-related: *wave64 VS / PS in 32-lane waves: a
 read of lanes 32–63*, and *graphics v_writelane spill needs the HLSL path*.
 
-The failure is **not** diagnosed. XCL's own notes describe a `wait_for_memory`
-that holds a compile until 6 GB of commit is free, and `XCL_PIPELINE_THREADS`
-sets the worker count, which was 12 here — so the same commit wall is a
-candidate. Untested.
+The second phase is the cost. It was already at 22,209 pipelines after 718 s,
+then took 3,830 s more to reach 23,703 — **1,494 pipelines in 64 minutes, about
+0.39 a second**. At that rate the remaining 2,800 are another two hours or so.
+All 12 workers then exited with code 1 within 0.1 s of each other and the
+preparation reported cancelled, which is what the parent process going away
+looks like, not twelve independent failures.
+
+So there is **no evidence here that XCL cannot run this title**, and the earlier
+claim in this repository that it failed was wrong. What it needs is a one-time
+pipeline build of a few hours, run to completion out of process — XCL documents
+that as `xcl shaders <pack> --precompile --pipelines`, with `XCL_PIPELINE_THREADS`
+setting the worker count. That is the same shape as this project's own pipeline
+warm step. **Not yet run to completion, so no image and no frame rate.**
 
 ## Corrections
 
@@ -199,3 +213,5 @@ listed rather than deleted.
 | A 566 ms queue wait was worker starvation | All requests in one submitted batch share a timestamp, so the last one served shows the whole batch's drain time |
 | `SCARLETT_FRONT_SIFT` should be on | No benefit found; reverted to upstream's default |
 | `-CaptureWindow`'s third number is seconds | It is a frame count. `0,600,5` wrote 1,417 files and 2.5 GB during one session, and made that run's own frame figures unusable |
+| XCL failed on this title: workers exited 1, `0x2`, no image | Its log holds one error in 4,548 s. It translated 99.2% of shaders and built 89.4% of pipelines; the preparation was cancelled, and all 12 workers exiting within 0.1 s is a parent going away, not a failure. The run was never completed |
+| XCL translated 26,400 of 26,503 shaders, 432 fallbacks | 26,285 of 26,503 and 661 fallbacks. The earlier figures were read mid-run |
