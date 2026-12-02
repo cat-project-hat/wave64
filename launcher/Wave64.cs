@@ -178,16 +178,19 @@ namespace Wave64
             return RuntimeName(dir) != null;
         }
 
-        // The same four the script knows. Only ScarlettPort carries the tuning;
+        // The same three the script knows. Only ScarlettPort carries the tuning;
         // the others get the Windows-level work, which is not engine-specific.
         public static readonly string[] Known =
         {
             @"ScarlettPort|engine\target\release\scarlett.exe",
             @"XCL|target\release\xcl.exe",
             @"XCL|xcl.exe",
+            // Where `dotnet build -c Release` actually puts it: the repository
+            // sets the artifacts output layout, so nothing lands under
+            // src\...\bin\Release. Checked on a build here, not guessed.
+            @"Five Star Recomp|artifacts\bin\FiveStar.Cli\release\fivestar.exe",
             @"Five Star Recomp|fivestar.exe",
-            @"Five Star Recomp|src\FiveStar.Cli\bin\Release\net8.0\fivestar.exe",
-            @"Five Star Recomp|src\FiveStar.Cli\bin\Release\net9.0\fivestar.exe",
+            @"Five Star Recomp|publish\fivestar.exe",
             // TuxBox is absent on purpose: it is not a launcher. build.py makes
             // DLLs that sit beside the game, and its only executable is a shader
             // compiler.

@@ -138,11 +138,14 @@ $Runtimes = @(
     [pscustomobject]@{ Name = 'XCL';          Tuned = $false; Form = 'dir'
                        Paths = @('target\release\xcl.exe', 'xcl.exe') }
     [pscustomobject]@{ Name = 'Five Star Recomp'; Tuned = $false; Form = 'dir'
-                       # <AssemblyName>fivestar</AssemblyName> in FiveStar.Cli.csproj,
-                       # so the name is right but it lands under the build output.
-                       Paths = @('fivestar.exe',
-                                 'src\FiveStar.Cli\bin\Release\net10.0\fivestar.exe',
-                                 'src\FiveStar.Cli\bin\Release\net10.0\win-x64\fivestar.exe',
+                       # <AssemblyName>fivestar</AssemblyName> in FiveStar.Cli.csproj.
+                       # The first path is where `dotnet build -c Release` really
+                       # puts it: the repository sets the artifacts output layout,
+                       # so nothing lands under src\...\bin\Release. Checked on a
+                       # build here with SDK 10.0.404, not guessed. The bare name
+                       # covers a release download, where the exe sits at the top.
+                       Paths = @('artifacts\bin\FiveStar.Cli\release\fivestar.exe',
+                                 'fivestar.exe',
                                  'publish\fivestar.exe') }
 )
 # TuxBox is deliberately absent. It is not a launcher: build.py produces DLLs

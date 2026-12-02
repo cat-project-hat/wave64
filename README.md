@@ -401,7 +401,18 @@ of the two you are getting rather than letting you assume.
 |---|---|---|---|
 | **ScarlettPort** | `engine\target\release\scarlett.exe` | full | yes |
 | [XCL](https://github.com/xcl-dev/xcl) | `target\release\xcl.exe` | none | **no** |
-| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `fivestar.exe`, also under its build output | none | **no** |
+| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `artifacts\bin\FiveStar.Cli\release\fivestar.exe` | none | builds, **not run on a title** |
+
+Five Star was built here from source with .NET SDK 10.0.404, and its own
+`fivestar doctor` reads a Series X dump and names the title and version
+correctly. It then stops on its own prerequisites, not on anything wave64 does:
+it wants the [Microsoft PC GDK](https://github.com/microsoft/GDK) installed,
+without which every GDK call fails, and BCPack tables, without which BC3, BC6H
+and BC7 pages stay undecoded. So wave64 will find it and hand it the folder,
+and what happens after that is between you and those two prerequisites. The
+earlier `src\FiveStar.Cli\bin\Release\net8.0` paths in this file were guesses
+and were wrong: that repository uses the artifacts output layout, so nothing
+lands under `src\...\bin\Release` at all.
 
 [TuxBox](https://github.com/brcly/TuxBox) is **not** in that table, and an
 earlier version of this file wrongly said it was. It is not a launcher: its

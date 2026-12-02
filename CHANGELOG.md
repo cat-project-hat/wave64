@@ -4,7 +4,7 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
-## Unreleased
+## 0.3.4 — 2026-12-02
 
 ### Added
 
@@ -18,7 +18,24 @@ measured on the single machine described in the README; figures marked
 
 ### Fixed
 
+- Five Star Recomp was looked for at `src\FiveStar.Cli\bin\Release\net8.0`,
+  `net9.0` and `net10.0`. None of those exist: the repository sets the artifacts
+  output layout, so `dotnet build -c Release` puts the executable at
+  `artifacts\bin\FiveStar.Cli\release\fivestar.exe`. Found by building it here
+  with .NET SDK 10.0.404 rather than by reading the project file. The launcher
+  and the script had drifted apart on this as well — the launcher still said
+  `net8.0` and `net9.0` after the script had been corrected *(here)*.
+- The launcher's comment said it knew "the same four" runtimes. It knows three.
 - This file listed 0.1.0 above 0.3.3. Releases are now newest first.
+
+### Verified
+
+- Five Star Recomp builds clean from source (0 warnings, 0 errors) and its own
+  `doctor` reads a Series X dump and names the title and version correctly. It
+  then stops on its own prerequisites, which are now written into the README:
+  the Microsoft PC GDK, without which every GDK call fails, and BCPack tables,
+  without which BC3, BC6H and BC7 pages stay undecoded *(here)*. It has still
+  not been run on a title, and the README says so.
 
 ## 0.3.3 — 2026-12-02
 
