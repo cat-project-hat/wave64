@@ -174,7 +174,12 @@ param(
     # opened all 81 of its files in the first 42 seconds and kept them open for
     # twelve minutes, so the opens say nothing), and what a request's latency
     # really is, which is the direct measure of whether the source keeps up.
-    [switch]$StreamLog
+    [switch]$StreamLog,
+    # Force the low-RAM profile on, or off. It is chosen automatically below
+    # 24 GB of installed RAM, which catches a 16 GB machine. See the block that
+    # sets it for what it changes and the figures behind each change.
+    [switch]$LowRam,
+    [switch]$NoLowRam
 )
 $ErrorActionPreference = 'Stop'
 
@@ -185,8 +190,37 @@ $Here    = Split-Path $MyInvocation.MyCommand.Path -Parent
 # costs exactly what is complained about -- scenery arriving late. A run here
 # had 25.1 GB committed as a Series S against a commit limit of 81.8 GB, so
 # the extra has room. `-SeriesS` goes back.
-$Console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 if ($SeriesX -and $SeriesS) { throw 'Pass one of -SeriesX and -SeriesS, not both.' }
+if ($LowRam -and $NoLowRam) { throw 'Pass one of -LowRam and -NoLowRam, not both.' }
+
+# How much RAM this machine has, needed here rather than further down where the
+# rest of the memory sizing happens: the console the title is told it is on has
+# to be decided before anything else, and on a small machine it is the first
+# thing that has to give.
+$installedRamMB = [int]((Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize / 1024)
+
+# The low-RAM profile. A measured run here, as a Series X on a 32 GB machine,
+# left 360 MB of 32,616 MB free with the process holding 20,915 MB resident and
+# 28,990 MB private: 23,745 MB of that is the layer's own heap at host
+# addresses, 4,692 MB host copies of the title's memory in 4,105 copies. None of
+# that fits in 16 GB, so a 16 GB machine needs different answers, not the same
+# ones turned down a little.
+#
+# Auto below 24 GB, which catches a 16 GB machine without catching a 32 GB one.
+# `-LowRam` forces it on, `-NoLowRam` off.
+$lowRam = if ($NoLowRam) { $false } elseif ($LowRam) { $true } else { $installedRamMB -lt 24576 }
+
+# The console. A Series X unless asked otherwise, because the dump is the
+# Series master build and a Series S is given 7,776 MiB against a Series X's
+# 10 GiB GPU-optimal plus 3.5 GiB standard, so it streams harder to fit -- which
+# costs exactly what is complained about, scenery arriving late. But a Series X
+# asks for about 6 GB more, so on the low-RAM profile a Series S is the lesser
+# evil: late scenery beats a machine that swaps. `-SeriesX` overrides even
+# there, for anyone who would rather try it and see.
+$Console = if ($SeriesS) { 'series-s' }
+           elseif ($SeriesX) { 'series-x' }
+           elseif ($lowRam) { 'series-s' }
+           else { 'series-x' }
 $Cache   = $CacheDir
 
 # -- Locate a runtime -------------------------------------------------------
@@ -476,6 +510,11 @@ if ($cardMB -gt 0) {
 }
 
 Write-Host ("Texture RAM cap  {0,8} MB (SCARLETT_TEXTURE_SOFT_MB)" -f $textureSoftMB)
+if ($lowRam) {
+    Write-Host ("Low-RAM profile  on ({0} MB installed): Series S, adaptive give-back," -f $installedRamMB) -ForegroundColor Yellow
+    Write-Host  "                 a quarter of RAM kept resident instead of half." -ForegroundColor Yellow
+    Write-Host  "                 -NoLowRam turns it off." -ForegroundColor Yellow
+}
 if ($vramBudgetMB -gt 0) {
     Write-Host ("Card budget      {0,8} MB (SCARLETT_VRAM_BUDGET_MB)" -f $vramBudgetMB)
 }
@@ -538,6 +577,15 @@ if (-not $NoFileBacked) {
 
 # 2) Real caps on what the layer keeps in RAM.
 $env:SCARLETT_TEXTURE_SOFT_MB     = "$textureSoftMB"  # host copies of textures
+
+# On the low-RAM profile, let the engine give back buffers it made ahead when
+# the machine is actually short. Opt-in upstream and off by default, and its
+# own note is that only idle, never-issued buffers are affected and the
+# original path is unchanged -- so it costs nothing until memory is tight. It
+# fires under 2 GiB of free physical RAM or 1 GiB of free commit, and holds
+# until 3 GiB / 2 GiB. The measured run here sat at 360 MB free, well inside
+# that, with this off.
+if ($lowRam) { $env:SCARLETT_LOWSPEC_ADAPTIVE = '1' }
 $env:SCARLETT_LOWSPEC_SNAPSHOT_MB = '256'             # default keeps 512 MB plus one oversized
 $env:SCARLETT_SNAPSHOT_POOL       = '256'             # default 1024
 $env:SCARLETT_IDLE_RECLAIM        = '1'               # give back idle lists and buffers
@@ -1074,7 +1122,14 @@ $proc = Start-Process -FilePath $vic `
 #
 # -KeepRamGb 0 turns it off. Windows refuses a figure too large for the PC,
 # which is reported rather than hidden.
-if ($KeepRamGb -lt 0) { $KeepRamGb = [int]($ramMB / 1024 / 2) }   # half of installed RAM
+# Half of installed RAM normally. A quarter on the low-RAM profile: this sets a
+# *minimum* working set, so Windows is told to keep that much of the title
+# resident and stops trimming it. On 32 GB, 16 GB resident still leaves the
+# system room. On 16 GB, 8 GB resident plus the layer's own heap is the whole
+# machine, and the thing that gives is everything else the user is running.
+if ($KeepRamGb -lt 0) {
+    $KeepRamGb = if ($lowRam) { [int]($ramMB / 1024 / 4) } else { [int]($ramMB / 1024 / 2) }
+}
 if ($KeepRamGb -gt 0 -and $proc) {
     if (-not ('Wave64.Ws' -as [type])) {
         Add-Type -Namespace Wave64 -Name Ws -MemberDefinition @'

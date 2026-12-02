@@ -109,6 +109,41 @@ were not identical, so differences of this size are not conclusive either way.
 What is not in doubt, because it is counted rather than sampled: pipelines
 refused went from 1,402 to 0, and draws dropped in a frame from 478 to 1.
 
+## If you have 16 GB of RAM
+
+Measured here on a 32 GB machine, as a Series X, with the world streaming: the
+process held **20,915 MB resident and 28,990 MB private**, and the system was
+down to **360 MB of 32,616 MB free**. Where it goes:
+
+| what | size |
+|---|---|
+| the layer’s own heap at host addresses (private) | **23,745 MB** |
+| host copies of the title’s memory, in 4,105 copies | 4,692 MB |
+| the title’s own memory | 4,830 MB private + 11,043 MB mapped |
+| shader containers (19,114 of them) and translated shaders | 305 MB |
+
+None of that fits in 16 GB. A 16 GB machine needs different answers, not the
+same ones turned down a little, so the profile picks a different set below 24 GB
+of installed RAM — automatically, because someone with 16 GB should not have to
+know to ask.
+
+| change | why, with the figure behind it |
+|---|---|
+| Series S instead of Series X | a Series X asks for about 6 GB more. Late scenery beats a machine that swaps. `-SeriesX` overrides it |
+| `SCARLETT_LOWSPEC_ADAPTIVE=1` | lets the engine give back buffers it made ahead. Opt-in and off upstream; its own note is that only idle, never-issued buffers are affected and the original path is unchanged, so it costs nothing until memory is tight. It fires under 2 GiB free physical or 1 GiB free commit — the measured run sat at 360 MB free with this off |
+| a quarter of RAM kept resident, not half | `-KeepRamGb` sets a **minimum** working set, so Windows is told to stop trimming that much. On 32 GB, 16 GB resident leaves the system room; on 16 GB, 8 GB resident plus the layer's heap is the whole machine |
+
+Two things were already proportional to installed RAM and needed no change: the
+host texture cap is a sixth of RAM (5,436 MB here, 2,730 MB on 16 GB), and the
+card budget is derived from the card.
+
+**What this does not do.** It does not make the title fit in 16 GB. The layer’s
+23.7 GB heap is the floor, and most of it is not a cache that can be shrunk —
+it is the driver’s system-memory backing for what is resident on the card, plus
+7,906 MB the run reports as unnamed private bytes. The low-RAM profile stops
+the machine from being driven into swap by the profile’s own choices. It is not
+a claim that 16 GB is enough, and it has no after-run behind it yet.
+
 ## The streaming source, which turned out to be the biggest single cause
 
 A title built for a Series X expects its streaming source to answer like the
@@ -968,6 +1003,7 @@ Other switches:
 | `-GetD3D12` | fetch the D3D12 Agility SDK from Microsoft's NuGet package into the runtime's folder, if it is missing. The DLLs are not kept in this repository: upstream's own BUILDING.md says "do not commit these DLLs", and a repository whose protection is that it holds no binaries should not start holding one. |
 | `-ListLazy` | leave a submitted host list without one until the title resets it. A memory candidate: each title list otherwise holds two command allocators at all times. **Off in the engine and unmeasured here.** |
 | `-SpareBlocks <n>` | empty texture blocks kept ready, 64 MiB each. Default: 32 once a preload has filled the library, 16 before. |
+| `-LowRam` / `-NoLowRam` | force the low-RAM profile on or off. It is chosen automatically below 24 GB of installed RAM, which catches a 16 GB machine without catching a 32 GB one. On, it tells the title it is a Series S, turns on the engine's adaptive give-back of buffers made ahead, and keeps a quarter of RAM resident instead of half. `-SeriesX` still overrides the console part, for anyone who would rather try it and see |
 | `-StreamLog` | write a streaming log beside the run's other logs: one line per DirectStorage request with the file, the offset, the bytes, and the times it was enqueued, submitted, started and finished. Off unless given, and it writes a lot. It answers two things nothing else here does — which folders the title reads **during play** rather than merely opens at startup (a run opened all 81 of its files in the first 42 seconds and kept them open for twelve minutes, so the opens say nothing), and what a request's latency actually is, which is the direct measure of whether the source keeps up |
 | `-GuardHot <ms>` | leave a block the title writes again and again open for this many milliseconds instead of making it read-only after every refresh. Off unless given; the engine A/Bs it at 50. A run here spent 19.8 ms a frame waiting for the guards and 15.9 ms changing protections — 35.7 ms of a 41.2 ms frame — with 334 blocks made read-only each frame, inside the 321–1,017 the engine reports. Not on by default because a resting block counts as written at every asking, so it is copied at each refresh that takes it: the opposite trade from `-NoFrontSift`, which is on. Which wins here is a measurement, not a guess. Nothing is missed either way — the engine states a resting block is read-only again at the first asking after its rest |
 | **Everything above is also in the window** | Open **Settings** on the dashboard: each row says what the setting does and what it costs, choices are kept per user, and the window passes only what differs from the script's own defaults. You never have to type a switch. |
