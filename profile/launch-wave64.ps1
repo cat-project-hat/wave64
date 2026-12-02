@@ -114,22 +114,54 @@ $Here    = Split-Path $MyInvocation.MyCommand.Path -Parent
 $Console = if ($SeriesX) { 'series-x' } else { 'series-s' }
 $Cache   = $CacheDir
 
-# -- Locate the runtime -----------------------------------------------------
-# This script lives in its own repository, not inside the runtime, so the
-# runtime has to be found rather than assumed.
-$EngineRel = 'engine\target\release\scarlett.exe'
-$Root = $ScarlettDir
-if (-not $Root) { $Root = $env:SCARLETT_DIR }
-if (-not $Root) {
-    foreach ($c in @((Split-Path $Here -Parent),
-                     (Join-Path (Split-Path (Split-Path $Here -Parent) -Parent) 'ScarlettPort'))) {
-        if ($c -and (Test-Path (Join-Path $c $EngineRel))) { $Root = $c; break }
+# -- Locate a runtime -------------------------------------------------------
+# This profile started as ScarlettPort-only and its tuning still is: the ~60
+# SCARLETT_* values below mean nothing to any other runtime, and the patch in
+# patches/ is a diff of ScarlettPort's own source.
+#
+# What is NOT runtime-specific is the part that took longest to find: the page
+# file and the commit limit, the minimum working set, the memory sampling and
+# the frame measurement. Those are Windows, not the engine. So the other
+# runtimes are offered with that work and without the tuning, rather than not
+# at all, and the script says which of the two you are getting.
+#
+# Only ScarlettPort has been run here. The other three are listed from their
+# own documented command line and have not been tested.
+$Runtimes = @(
+    [pscustomobject]@{ Name = 'ScarlettPort';     Exe = 'engine\target\release\scarlett.exe'; Tuned = $true;  Form = 'exe' }
+    [pscustomobject]@{ Name = 'XCL';              Exe = 'target\release\xcl.exe';             Tuned = $false; Form = 'dir' }
+    [pscustomobject]@{ Name = 'Five Star Recomp'; Exe = 'fivestar.exe';                       Tuned = $false; Form = 'dir' }
+    [pscustomobject]@{ Name = 'TuxBox';           Exe = 'target\release\tuxbox.exe';          Tuned = $false; Form = 'dir' }
+)
+
+function Find-Runtime([string]$dir) {
+    if (-not $dir) { return $null }
+    foreach ($r in $Runtimes) {
+        $exe = Join-Path $dir $r.Exe
+        if (Test-Path $exe) {
+            return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir; Tuned = $r.Tuned; Form = $r.Form }
+        }
+    }
+    return $null
+}
+
+$rt = Find-Runtime $ScarlettDir
+if (-not $rt) { $rt = Find-Runtime $env:SCARLETT_DIR }
+if (-not $rt) {
+    $up = Split-Path $Here -Parent
+    $gp = Split-Path $up -Parent
+    foreach ($c in @($up, (Join-Path $gp 'ScarlettPort'), (Join-Path $gp 'xcl'),
+                     (Join-Path $gp 'five-star-recomp'), (Join-Path $gp 'TuxBox'))) {
+        $rt = Find-Runtime $c
+        if ($rt) { break }
     }
 }
-if (-not $Root -or -not (Test-Path (Join-Path $Root $EngineRel))) {
-    throw "ScarlettPort not found. Pass -ScarlettDir <checkout holding $EngineRel> or set SCARLETT_DIR."
+if (-not $rt) {
+    throw ("No runtime found. Pass -ScarlettDir <folder>, or set SCARLETT_DIR. Looked for: " +
+           (($Runtimes | ForEach-Object { $_.Exe }) -join ', '))
 }
-$vic = Join-Path $Root $EngineRel
+$Root = $rt.Dir
+$vic  = $rt.Exe
 
 # -- Locate your own copy ---------------------------------------------------
 $TitleExe = 'game_scarlett_master.exe'
@@ -669,7 +701,10 @@ if (Test-Path $stamp) {
     $stale = -not ((Get-Content $stamp -Raw) -match [regex]::Escape($fingerprint))
 }
 
-if ($Preload) {
+if ($Preload -and -not $rt.Tuned) {
+    Write-Warning ("{0} has no 'preload' command; that is a ScarlettPort feature. Skipping it." -f $rt.Name)
+}
+elseif ($Preload) {
     # `scarlett preload --all` runs `shaders` then `warm` over the whole book
     # (known-pipelines.bin), each pipeline in its own process. The result is
     # retained by the D3D12 and driver implicit shader cache, so the title does
@@ -753,7 +788,14 @@ $csv = Join-Path $logs ("memory-{0}.csv" -f (Get-Date -Format 'yyyyMMdd-HHmmss')
 
 Write-Host ""
 Write-Host "=== wave64 ===" -ForegroundColor Green
-Write-Host ("Console profile  {0}" -f $Console) -ForegroundColor Cyan
+Write-Host ("Runtime          {0}" -f $rt.Name) -ForegroundColor Cyan
+if ($rt.Tuned) {
+    Write-Host ("Console profile  {0}" -f $Console) -ForegroundColor Cyan
+} else {
+    Write-Host "Tuning           none - the SCARLETT_* profile is ScarlettPort's" -ForegroundColor Yellow
+    Write-Host "Applied anyway   page file, working set, memory sampling, measurement" -ForegroundColor Yellow
+    Write-Host "                 Untested on this runtime." -ForegroundColor Yellow
+}
 Write-Host ("Log              {0}" -f $log) -ForegroundColor DarkGray
 if (-not $NoMonitor) { Write-Host ("Memory           {0}" -f $csv) -ForegroundColor DarkGray }
 Write-Host ""
@@ -786,9 +828,18 @@ if (-not $NoMonitor) {
 #  - the runtime logs to stderr, and PowerShell 5.1 wraps each stderr line of a
 #    native executable in a NativeCommandError.
 # Start-Process writes both streams as UTF-8 with no wrapper.
+# Each runtime takes the title a different way: ScarlettPort wants the
+# executable and its own switches, the others take the folder, per their own
+# documented command line.
+$runArgs = if ($rt.Form -eq 'exe') {
+    @('run', "`"$exe`"", '--execute', '--console', $Console)
+} else {
+    @('run', "`"$Game`"")
+}
+
 $errLog = $log -replace '\.log$', '.err.log'
 $proc = Start-Process -FilePath $vic `
-    -ArgumentList @('run', "`"$exe`"", '--execute', '--console', $Console) `
+    -ArgumentList $runArgs `
     -RedirectStandardOutput $log -RedirectStandardError $errLog `
     -NoNewWindow -PassThru
 
