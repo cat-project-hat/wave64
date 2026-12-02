@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="226" viewBox="0 0 640 226" role="img" aria-label="Free commit before and after, against the compiler's floor">
+  <title>Why the pipelines were refused</title>
+  <desc>Before the page file was resized, free Windows commit sat at 2,653 MB, below the 4,096 MB floor the driver compiler checks, and 1,402 pipeline compiles were refused. After a 48 GB fixed page file and the file-backed page pool, free commit stays above 35,000 MB and none are refused.</desc>
+
+  <style>
+    /* Both bars are lines drawn on with stroke-dashoffset, the same technique
+       as the logo: it animates reliably wherever an SVG renders at all,
+       including inside an img tag, which is how a README embeds it. The axis
+       is 0-6,000 MB, so the "after" bar runs off the end on purpose. */
+    .bar   { stroke-dasharray: 100; stroke-dashoffset: 100; stroke-width: 24 }
+    .bar-a { animation: draw .8s .2s cubic-bezier(.2,.8,.3,1) forwards }
+    .bar-b { animation: draw .8s 1.1s cubic-bezier(.2,.8,.3,1) forwards }
+    .tip   { opacity: 0; animation: fade .3s 1.8s forwards }
+    .lab-a { opacity: 0; animation: fade .4s 1s forwards }
+    .lab-b { opacity: 0; animation: fade .4s 1.9s forwards }
+    .floor { stroke-dasharray: 5 5; opacity: 0; animation: fade .5s forwards }
+
+    @keyframes draw { to { stroke-dashoffset: 0 } }
+    @keyframes fade { to { opacity: 1 } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bar { stroke-dashoffset: 0; animation: none }
+      .tip, .lab-a, .lab-b, .floor { opacity: 1; animation: none }
+    }
+    text { font-family: Segoe UI, Inter, system-ui, sans-serif }
+  </style>
+
+  <!-- The floor the driver's compiler checks before it will compile anything.
+       Both value labels sit under their own bar so neither crosses it. -->
+  <line class="floor" x1="407.7" y1="32" x2="407.7" y2="176" stroke="#8A8A8A" stroke-width="2"/>
+  <text class="floor" x="407.7" y="22" font-size="12" fill="#8A8A8A" text-anchor="middle">4,096 MB floor</text>
+
+  <!-- Before: short of the floor, so every compile is refused. -->
+  <text x="72" y="54" font-size="13" fill="#9A9A9A">Before</text>
+  <line class="bar bar-a" pathLength="100" x1="72" y1="76" x2="284.2" y2="76" stroke="#7A0D12" stroke-linecap="butt"/>
+  <text class="lab-a" x="72" y="104" font-size="13" fill="#C06A6A">2,653 MB free · 1,402 pipelines refused</text>
+
+  <!-- After: a 48 GB fixed page file plus the file-backed page pool. -->
+  <text x="72" y="140" font-size="13" fill="#9A9A9A">After</text>
+  <line class="bar bar-b" pathLength="100" x1="72" y1="162" x2="600" y2="162" stroke="#ED1C24" stroke-linecap="butt"/>
+  <path class="tip" d="M600 150 L624 162 L600 174 Z" fill="#ED1C24"/>
+  <text class="lab-b" x="72" y="190" font-size="13" fill="#4EC16F">over 35,000 MB free · none refused</text>
+
+  <text x="72" y="216" font-size="11" fill="#7A7A7A">Axis 0-6,000 MB. One machine: 32 GB RAM, RX 6900 XT, 48 GB fixed page file.</text>
+</svg>

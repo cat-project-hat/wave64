@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/wave64.svg" alt="wave64" width="420">
+<img src="assets/boot.svg" alt="wave64" width="420">
 
 **Runs an Xbox Series title on a Radeon PC without the memory wall.**
 
@@ -84,6 +84,10 @@ and every driver compile was refused. That is fixed. Between those two states
 one run still refused 2 compute pipelines, under physical-RAM pressure rather
 than commit; that was a second ceiling, addressed separately and not seen
 since.
+
+<div align="center">
+  <img src="assets/ceiling.svg" alt="Free commit before and after, against the 4,096 MB floor the driver compiler checks" width="640">
+</div>
 
 ### What the frame rate did
 
