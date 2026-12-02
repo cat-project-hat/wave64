@@ -128,18 +128,32 @@ $Cache   = $CacheDir
 # Only ScarlettPort has been run here. The other three are listed from their
 # own documented command line and have not been tested.
 $Runtimes = @(
-    [pscustomobject]@{ Name = 'ScarlettPort';     Exe = 'engine\target\release\scarlett.exe'; Tuned = $true;  Form = 'exe' }
-    [pscustomobject]@{ Name = 'XCL';              Exe = 'target\release\xcl.exe';             Tuned = $false; Form = 'dir' }
-    [pscustomobject]@{ Name = 'Five Star Recomp'; Exe = 'fivestar.exe';                       Tuned = $false; Form = 'dir' }
-    [pscustomobject]@{ Name = 'TuxBox';           Exe = 'target\release\tuxbox.exe';          Tuned = $false; Form = 'dir' }
+    [pscustomobject]@{ Name = 'ScarlettPort'; Tuned = $true;  Form = 'exe'
+                       Paths = @('engine\target\release\scarlett.exe') }
+    [pscustomobject]@{ Name = 'XCL';          Tuned = $false; Form = 'dir'
+                       Paths = @('target\release\xcl.exe', 'xcl.exe') }
+    [pscustomobject]@{ Name = 'Five Star Recomp'; Tuned = $false; Form = 'dir'
+                       # <AssemblyName>fivestar</AssemblyName> in FiveStar.Cli.csproj,
+                       # so the name is right but it lands under the build output.
+                       Paths = @('fivestar.exe',
+                                 'src\FiveStar.Cli\bin\Release\net8.0\fivestar.exe',
+                                 'src\FiveStar.Cli\bin\Release\net9.0\fivestar.exe',
+                                 'publish\fivestar.exe') }
 )
+# TuxBox is deliberately absent. It is not a launcher: build.py produces DLLs
+# that sit beside the game, which then runs under Windows or Proton directly,
+# and its only executable is `xshader`, a shader compiler. An earlier version
+# of this table claimed `target\release\tuxbox.exe`, which does not exist.
 
 function Find-Runtime([string]$dir) {
     if (-not $dir) { return $null }
     foreach ($r in $Runtimes) {
-        $exe = Join-Path $dir $r.Exe
-        if (Test-Path $exe) {
-            return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir; Tuned = $r.Tuned; Form = $r.Form }
+        foreach ($rel in $r.Paths) {
+            $exe = Join-Path $dir $rel
+            if (Test-Path $exe) {
+                return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir
+                                          Tuned = $r.Tuned; Form = $r.Form }
+            }
         }
     }
     return $null
@@ -151,14 +165,14 @@ if (-not $rt) {
     $up = Split-Path $Here -Parent
     $gp = Split-Path $up -Parent
     foreach ($c in @($up, (Join-Path $gp 'ScarlettPort'), (Join-Path $gp 'xcl'),
-                     (Join-Path $gp 'five-star-recomp'), (Join-Path $gp 'TuxBox'))) {
+                     (Join-Path $gp 'five-star-recomp'), (Join-Path $gp 'five-star-recomp'))) {
         $rt = Find-Runtime $c
         if ($rt) { break }
     }
 }
 if (-not $rt) {
     throw ("No runtime found. Pass -ScarlettDir <folder>, or set SCARLETT_DIR. Looked for: " +
-           (($Runtimes | ForEach-Object { $_.Exe }) -join ', '))
+           (($Runtimes | ForEach-Object { $_.Paths[0] }) -join ', '))
 }
 $Root = $rt.Dir
 $vic  = $rt.Exe

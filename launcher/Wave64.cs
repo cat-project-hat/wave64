@@ -180,12 +180,17 @@ namespace Wave64
 
         // The same four the script knows. Only ScarlettPort carries the tuning;
         // the others get the Windows-level work, which is not engine-specific.
-        public static readonly string[,] Known =
+        public static readonly string[] Known =
         {
-            { "ScarlettPort",     @"engine\target\release\scarlett.exe" },
-            { "XCL",              @"target\release\xcl.exe" },
-            { "Five Star Recomp", @"fivestar.exe" },
-            { "TuxBox",           @"target\release\tuxbox.exe" },
+            @"ScarlettPort|engine\target\release\scarlett.exe",
+            @"XCL|target\release\xcl.exe",
+            @"XCL|xcl.exe",
+            @"Five Star Recomp|fivestar.exe",
+            @"Five Star Recomp|src\FiveStar.Cli\bin\Release\net8.0\fivestar.exe",
+            @"Five Star Recomp|src\FiveStar.Cli\bin\Release\net9.0\fivestar.exe",
+            // TuxBox is absent on purpose: it is not a launcher. build.py makes
+            // DLLs that sit beside the game, and its only executable is a shader
+            // compiler.
         };
 
         public static string RuntimeName(string dir)
@@ -193,8 +198,11 @@ namespace Wave64
             try
             {
                 if (string.IsNullOrEmpty(dir)) return null;
-                for (int i = 0; i < Known.GetLength(0); i++)
-                    if (File.Exists(Path.Combine(dir, Known[i, 1]))) return Known[i, 0];
+                foreach (var k in Known)
+                {
+                    var bar = k.IndexOf('|');
+                    if (File.Exists(Path.Combine(dir, k.Substring(bar + 1)))) return k.Substring(0, bar);
+                }
                 return null;
             }
             catch { return null; }
@@ -1281,7 +1289,7 @@ namespace Wave64
         {
             using (var d = new FolderBrowserDialog())
             {
-                d.Description = "Pick your runtime folder: ScarlettPort, XCL, Five Star Recomp or TuxBox.";
+                d.Description = "Pick your runtime folder: ScarlettPort, XCL or Five Star Recomp.";
                 d.ShowNewFolderButton = false;
                 if (layout.Runtime != null) d.SelectedPath = layout.Runtime;
                 if (d.ShowDialog(this) != DialogResult.OK) return;

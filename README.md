@@ -336,8 +336,13 @@ of the two you are getting rather than letting you assume.
 |---|---|---|---|
 | **ScarlettPort** | `engine\target\release\scarlett.exe` | full | yes |
 | [XCL](https://github.com/xcl-dev/xcl) | `target\release\xcl.exe` | none | **no** |
-| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `fivestar.exe` | none | **no** |
-| [TuxBox](https://github.com/brcly/TuxBox) | `target\release\tuxbox.exe` | none | **no** |
+| [Five Star Recomp](https://github.com/ThatRecompDev/five-star-recomp) | `fivestar.exe`, also under its build output | none | **no** |
+
+[TuxBox](https://github.com/brcly/TuxBox) is **not** in that table, and an
+earlier version of this file wrongly said it was. It is not a launcher: its
+`build.py` produces DLLs that sit beside the game, which then runs under
+Windows or Proton directly, and its only executable is `xshader`, a shader
+compiler. There is no `tuxbox run`.
 
 > [!WARNING]
 > Only ScarlettPort has ever been run here. The other three are listed from
