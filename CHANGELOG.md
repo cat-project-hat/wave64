@@ -69,6 +69,32 @@ Recorded so nobody spends a run on them again:
 - `SCARLETT_SHADER_OPT` — already on by default (447, every pass but `WIDE`).
 - FSR 3 frame generation — needs DLSS, so it does not run on Radeon.
 
+## 0.3.3 — 2026-12-02
+
+### Added
+
+- Three Mermaid diagrams in the README: how the pieces fit, what each runtime
+  gets, and the two ceilings a driver compile has to clear. The third is the
+  whole project in one picture, and that distinction had been buried in prose.
+- `-ListLazy`, a memory candidate. Each title list otherwise holds a host list
+  at all times with two command allocators. **Off in the engine and unmeasured
+  here.**
+
+### Looked at and not changed
+
+Where a frame goes, from the frame line: of 78.8 ms on the submitting thread,
+37.2 is the lists' steps, of which 22.1 is refreshes across 10,522 items with
+9,451 known to copy nothing, plus 9.7 for copies in card memory and 5.2 asking
+the write watch.
+
+Those 22 ms are **not switch-addressable**. The path that identifies the 9,451
+is already lock-free and `SCARLETT_LIGHT_REFRESH` is already on, which the
+frame line confirms. At about 2 µs per item it is iteration cost.
+
+`SCARLETT_CUT_WRITES` reads like an optimisation and is the opposite: its own
+comment says every such write ends a host list and each part becomes a
+submission of its own. Left off, with the reason in the script.
+
 ## 0.3.2 — 2026-12-02
 
 Cloned XCL, Five Star Recomp and TuxBox and pointed the launcher at them. The
