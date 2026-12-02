@@ -20,11 +20,11 @@ GPL-3.0-or-later projects. Nothing here is original engine work.
 
 | Project | What came from it | Licence |
 |---|---|---|
-| [ScarlettPort](https://github.com/ZigZagBoi1/ScarlettPort) | the runtime this profile drives, and the launcher this one started from. Engine commit `75e38d2` (2026-11-30) | GPL-3.0-or-later |
-| [VIctory](https://github.com/Marvisak/VIctory) | the base ScarlettPort's engine descends from | GPL-3.0-or-later |
-| [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) | the rebase ScarlettPort's current engine is built on | GPL-3.0-or-later |
-| [AnyXboxX](https://github.com/LooperSalty/AnyXboxX) | the worker-pool sizes (`BIG_POOLS`, 12/8/6) and the measurement that justifies them | GPL-3.0-or-later |
-| [Vice-Tay](https://github.com/TaynanGT/Vice-Tay) | AnyXboxX's own base, where those pool values originate | see upstream |
+| ScarlettPort (`ZigZagBoi1/ScarlettPort`) | the runtime this profile drives, and the launcher this one started from. Engine commit `75e38d2` (2026-11-30) | GPL-3.0-or-later |
+| VIctory (`Marvisak/VIctory`) | the base ScarlettPort's engine descends from | GPL-3.0-or-later |
+| VIctory-NVIDIA (`trustno1-coder/VIctory-NVIDIA`) | the rebase ScarlettPort's current engine is built on | GPL-3.0-or-later |
+| AnyXboxX (`LooperSalty/AnyXboxX`) | the worker-pool sizes (`BIG_POOLS`, 12/8/6) and the measurement that justifies them | GPL-3.0-or-later |
+| Vice-Tay (`TaynanGT/Vice-Tay`) | AnyXboxX's own base, where those pool values originate | see upstream |
 
 `patches/0001-file-backed-physical-pages-on-windows.patch` is a derivative of
 ScarlettPort's engine source and carries that project's GPL-3.0-or-later terms

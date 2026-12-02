@@ -66,6 +66,24 @@ core-seconds upstream, so eight cores give roughly 15 fps at perfect scaling.
 ScarlettPort's own stated goal is 30 and its status table still marks that as
 not reached. If that is what you came for, no profile will give it to you.
 
+## Upstream status
+
+On 2026-12-01 GitHub processed a DMCA notice from Take-Two against
+`ZigZagBoi1/ScarlettPort` and its fork network of 282 repositories. The
+runtime this profile configures, and the four projects it descends from or
+borrows settings from, all return HTTP 451 and are no longer reachable there.
+
+This repository is not a fork and was not part of that network. It is left up
+because of what it contains, which is set out and made checkable in
+[`DISCLAIMER.md`](DISCLAIMER.md): configuration values, two scripts, a front
+end and one 36-line patch. No title material, and nothing derived from one.
+
+Practically: **the runtime is no longer available from its original home, and
+this repository does not host it, fetch it or supply it.** If you do not
+already have it, these scripts have nothing to configure and will say so and
+stop. Names are kept below for attribution, which the GPL requires; the dead
+links have been removed rather than left to rot.
+
 ## What this is
 
 ScarlettPort is a bring-your-own-copy compatibility layer: the title's own x64
@@ -96,10 +114,10 @@ plus one patch to the upstream engine. It is not a fork of the engine.
 
 | Component | Source | License |
 |---|---|---|
-| Runtime and engine | [ScarlettPort](https://github.com/ZigZagBoi1/ScarlettPort), commit `75e38d2` (2026-11-30) | GPL-3.0-or-later |
-| Engine lineage | [VIctory](https://github.com/Marvisak/VIctory) → [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) | GPL-3.0-or-later |
-| Worker-pool sizes | [AnyXboxX](https://github.com/LooperSalty/AnyXboxX) `crates/anyxboxx/src/run/settings.rs`, `BIG_POOLS` | GPL-3.0-or-later |
-| Pool lineage | [Vice-Tay](https://github.com/TaynanGT/Vice-Tay) (AnyXboxX's own base) | see upstream |
+| Runtime and engine | ScarlettPort (`ZigZagBoi1/ScarlettPort`), commit `75e38d2` (2026-11-30) | GPL-3.0-or-later |
+| Engine lineage | VIctory (`Marvisak/VIctory`) → VIctory-NVIDIA (`trustno1-coder/VIctory-NVIDIA`) | GPL-3.0-or-later |
+| Worker-pool sizes | AnyXboxX (`LooperSalty/AnyXboxX`) `crates/anyxboxx/src/run/settings.rs`, `BIG_POOLS` | GPL-3.0-or-later |
+| Pool lineage | Vice-Tay (`TaynanGT/Vice-Tay`) (AnyXboxX's own base) | see upstream |
 | This repository | the launcher, the profile, the patch, these docs | GPL-3.0-or-later |
 
 Nothing here is original engine work. The three ideas that matter were taken
@@ -255,7 +273,7 @@ Upstream's list, which this profile does not relax. The table under
 
 **Path A, the release build.** Easiest, and this profile works with it.
 
-Download from [ScarlettPort releases](https://github.com/ZigZagBoi1/ScarlettPort/releases),
+Download from [ScarlettPort releases](),
 check the hash against the release notes, and unzip:
 
 ```powershell
@@ -299,7 +317,7 @@ winget install Git.Git
 Then:
 
 ```powershell
-git clone https://github.com/ZigZagBoi1/ScarlettPort
+git clone 
 cd ScarlettPort
 git apply ..\wave64\patches\0001-file-backed-physical-pages-on-windows.patch
 .\scripts\setup-scarlett.ps1
