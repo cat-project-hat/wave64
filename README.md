@@ -423,9 +423,34 @@ and its status table still marks that as not reached.
 AMD FSR 3 frame generation requires DLSS upscaling, so it does not run on Radeon
 cards. An untested FSR 4 mode exists in the F1 menu.
 
+### 30 fps is out of reach here too, and the frame line shows why
+
+30 fps is 33.3 ms a frame. A frame line measured here put the submitting thread
+at **78.8 ms**, made up of:
+
+| | ms |
+|---|---|
+| the lists' steps | 37.2 |
+| of which refreshes (22.1 refreshes over 10,522 items, 9,451 "known to copy nothing") | 22.1 |
+| copies in card memory | 9.7 |
+| asking the write watch | 5.2 |
+
+Nine out of ten of those refreshes copy nothing, which looks like the obvious
+win. It is not enough. **Remove every single one of the 22.1 ms and the thread
+is still 56.7 ms, which is 17.6 fps.** To reach 30 the whole thread would have
+to come down by 45 ms, and the remaining 56.7 is real work: recording lists,
+copying into card memory, and the write watch that keeps title memory coherent.
+
+There is one switch aimed straight at those refreshes —
+`SCARLETT_REFRESH_LOCKLESS`, exposed as **Lockless texture refresh** in the
+launcher and `-Lockless` on the script. It is off in the engine and unmeasured
+here, so it is off unless you ask for it, and the arithmetic above is why it is
+presented as a smoothness experiment rather than a route to 30.
+
 **If you are here for 60 fps, this profile will not give it to you and neither
-will any other.** What it is for: no memory saturation, no pipeline-compile
-freezes, and the worst frames made less bad.
+will any other. The same is true of a constant 30 in the open world.** What it
+is for: no memory saturation, no pipeline-compile freezes, and the worst frames
+made less bad.
 
 ---
 

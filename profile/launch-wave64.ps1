@@ -111,7 +111,15 @@ param(
     [switch]$GetD3D12,
     # Leave a submitted host list without one until the title resets it. A
     # memory candidate, off in the engine and unmeasured here.
-    [switch]$ListLazy
+    [switch]$ListLazy,
+    # Read a texture's memory for a refresh without the mapping lock. The
+    # engine's fast path is epoch-guarded: it reads the change counter before
+    # and after, bails out if it moved or if the read failed, leaves streamed
+    # mip selection on the locked path, and falls back to that path on any
+    # failure. It targets the refreshes, which a frame line here put at 22.1 ms
+    # of a 78.8 ms submitting thread. Off in the engine and unmeasured here, so
+    # off unless you ask: run it against a run without it before believing it.
+    [switch]$Lockless
 )
 $ErrorActionPreference = 'Stop'
 
@@ -739,6 +747,7 @@ if ($PipelineWaitMs -ge 0) {
 # Not enabled by default, because a memory saving on the list path has not been
 # shown here and the frame breakdown does not point at it.
 if ($ListLazy) { $env:SCARLETT_LIST_LAZY = '1' }
+if ($Lockless) { $env:SCARLETT_REFRESH_LOCKLESS = '1' }
 
 # Deliberately NOT set: SCARLETT_CUT_WRITES. It reads like an optimisation and
 # is the opposite. It cuts the host list behind a value write so the value

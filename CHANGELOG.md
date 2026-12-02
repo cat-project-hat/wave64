@@ -4,6 +4,30 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.6 — 2026-12-02
+
+### Added
+
+- `-Lockless` (**Lockless texture refresh** in the launcher) sets
+  `SCARLETT_REFRESH_LOCKLESS=1`, which reads a texture's memory for a refresh
+  without the mapping lock. The engine's fast path is epoch-guarded: it reads
+  the change counter before and after, gives up if it moved or the read failed,
+  keeps streamed mip selection on the locked path, and falls back to that path
+  on any failure — so it is an optimistic path with a fallback, not a removed
+  guard. It is aimed at the refreshes, 22.1 ms of a 78.8 ms submitting thread.
+  Off in the engine and unmeasured here, so off unless asked for *(here)*.
+
+### Changed
+
+- The ceiling section now covers 30 fps as well, with the arithmetic rather
+  than an assertion: the submitting thread measured 78.8 ms, of which the
+  lists' steps are 37.2 and the refreshes 22.1 (9,451 of 10,522 items "known to
+  copy nothing"). Removing **every** one of those milliseconds still leaves
+  56.7 ms, which is 17.6 fps, against the 33.3 ms that 30 fps needs. So a
+  constant 30 in the open world is out of reach here for the same reason 60 is,
+  and `-Lockless` is presented as a smoothness experiment rather than a route
+  to it *(here)*.
+
 ## 0.3.5 — 2026-12-02
 
 ### Added

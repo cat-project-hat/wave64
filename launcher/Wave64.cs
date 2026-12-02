@@ -401,7 +401,7 @@ namespace Wave64
     // the game but not configure it.
     class Options
     {
-        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy;
+        public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy, Lockless;
         public int PipelineWaitMs, KeepRamGb, ThinThreads, SpareBlocks;
         public string CaptureWindow, CacheDir;
 
@@ -418,6 +418,7 @@ namespace Wave64
                 FileBacked     = Settings.Flag("FileBacked", true),
                 BootSound      = Settings.Flag("BootSound", true),
                 ListLazy       = Settings.Flag("ListLazy", false),
+                Lockless       = Settings.Flag("Lockless", false),
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
                 ThinThreads    = Settings.Number("ThinThreads", 0),
@@ -438,6 +439,7 @@ namespace Wave64
             Settings.Flag("FileBacked", FileBacked, true);
             Settings.Flag("BootSound", BootSound, true);
             Settings.Flag("ListLazy", ListLazy, false);
+            Settings.Flag("Lockless", Lockless, false);
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
             Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
@@ -458,6 +460,7 @@ namespace Wave64
             if (!Look)        a.Add("-NoLook");
             if (!FileBacked)  a.Add("-NoFileBacked");
             if (ListLazy)     a.Add("-ListLazy");
+            if (Lockless)     a.Add("-Lockless");
             if (Capture)
             {
                 a.Add("-Capture");
@@ -489,6 +492,7 @@ namespace Wave64
             if (Measure) bits.Add("measuring");
             if (Capture) bits.Add("capturing");
             if (ListLazy) bits.Add("lazy lists");
+            if (Lockless) bits.Add("lockless refresh");
             return string.Join("  \u00b7  ", bits.ToArray());
         }
     }
@@ -882,6 +886,9 @@ namespace Wave64
 
             Check("Lazy host lists", "Unmeasured, and off in the engine. Each title list otherwise holds a host list at all times with two command allocators; with this on, lists the title does not reset hold nothing. A memory candidate, not a speed one.",
                   () => o.ListLazy, v => o.ListLazy = v);
+
+            Check("Lockless texture refresh", "Unmeasured, and off in the engine. Reads a texture's memory for a refresh without the mapping lock; the engine checks a change counter before and after, gives up if it moved, keeps streamed mip selection on the locked path and falls back to it on any failure. Refreshes cost 22.1 ms of a 78.8 ms submitting thread here, so this is where the time is. It will not get you to 30 fps: removing every one of those milliseconds still leaves 56.7 ms, which is 17.6 fps.",
+                  () => o.Lockless, v => o.Lockless = v);
 
             Head("Diagnostics");
             Check("Measure frames", "Writes the frame line and a CPU log, and a memory sample every five seconds.",
