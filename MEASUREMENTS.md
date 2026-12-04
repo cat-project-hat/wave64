@@ -72,6 +72,31 @@ captures cannot measure one.
 The card is not the bottleneck and never was in any run here. At 1.6 MB, 21 ms
 of copying back is waiting, not bandwidth.
 
+### On foxhound, with the pipelines warmed: the title's own 30 fps cap
+
+The table above is ScarlettPort. The same title on foxhound, world loaded,
+after `victory.exe warm --used` had compiled the 2,079 pipelines the game
+draws first, with the BCPack tables in place — the engine's own counter, 49
+samples:
+
+| | |
+|---|---|
+| Frame rate, median | **30.0 fps** |
+| p90 | 30.2 fps |
+| Maximum | 32.3 fps |
+| Minimum | 0.8 fps (startup) |
+| Frame time at the median | 33.3 ms |
+
+`30.0 fps, 33.3 ms/frame` is **the title's own cap, not a limit of the
+machine.** Without a title profile foxhound cannot unlock 40 or 60, so the
+game runs at the console's 30. What is left to see is the preparing cost
+inside those frames, which reached 12.6 ms on some of them (11.7 ms of copies
+for 17.9 MB).
+
+Three things changed at once between the two tables — a different runtime, a
+warmed pipeline cache, and the BCPack tables — so this is **not** an
+attribution of the gain to any one of them.
+
 ### Page guards, the largest single cost
 
 Blocks of title memory made read-only each frame so writes to them can be
