@@ -186,6 +186,23 @@ param(
     # watch is "host addresses ... private" in the process memory line, which
     # should fall by about as much as the budget does.
     [int]$CardBudgetMb = 0,
+
+    # How long a block the title has just opened by a write is left open, in
+    # microseconds. The engine does this already, at 3,000, and the profile did
+    # not touch it. Raising it is the untested lever on the largest cost here.
+    #
+    # The engine's own figures: 220 of a frame's 586 faults came within 3 ms of
+    # a refresh taking the block and making it read-only, while the title was
+    # still writing it, and the next refresh asks again within a millisecond --
+    # read-only, written, opened, up to a dozen times a frame. Measured here,
+    # page guards are 38.9 ms a frame (21.8 waiting, 17.1 changing
+    # protections), the largest single cost, and -GuardHot 50 did nothing
+    # because it left only 5% of blocks open. This one is already engaging.
+    #
+    # The cost is the same trade as -GuardHot: a resting block counts as
+    # written at every asking, so it is copied at each refresh that takes it.
+    # Nothing is missed either way. UNTESTED.
+    [int]$GuardRestUs = 0,
     # Read a texture's memory for a refresh without the mapping lock. The
     # engine's fast path is epoch-guarded: it reads the change counter before
     # and after, bails out if it moved or if the read failed, leaves streamed
@@ -769,6 +786,7 @@ if ($FrontSift) { $env:SCARLETT_FRONT_SIFT = '1' }
 if (-not $NoGpuDetile) { $env:SCARLETT_GPU_DETILE = '1' }
 
 if ($GuardHot -gt 0) { $env:SCARLETT_GUARD_HOT = "$GuardHot" }
+if ($GuardRestUs -gt 0) { $env:SCARLETT_GUARD_REST = "$GuardRestUs" }
 $env:SCARLETT_PRELUDE_UPLOADS     = '1'
 $env:SCARLETT_SHOW_NEW_LATER      = '1'
 # Upstream's own comment calls leaving this off "a candidate of the flicker at
