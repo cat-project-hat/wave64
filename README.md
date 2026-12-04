@@ -301,6 +301,45 @@ behind.
 Checked by reading both sources, not by assuming.
 </details>
 
+## foxhound and VIctory
+
+[foxhound](https://github.com/readmet3xt-lab/foxhound) is the same engine as
+VIctory: its layer is `victory.exe`, its settings file is
+`victory.example.toml`, its switches are `VICTORY_*`. ScarlettPort is a fork of
+the same upstream, which is why most switch names are identical once the prefix
+is off.
+
+This profile drives it. It finds `victory.exe`, works out every setting as it
+always did, then sends them as `VICTORY_*` instead of `SCARLETT_*`.
+
+**35 of the 110 settings do not exist there** — they are ScarlettPort's own
+additions — and they are **not** set. Setting `VICTORY_GPU_DETILE` on a runtime
+that has never heard of it would do nothing while the screen said it was on.
+The profile prints the list instead, by name, so you can see what you are not
+getting. The largest absences are `GPU_DETILE`, `FILE_BACKED_PAGES`,
+`TEXTURE_SOFT_MB`, `LOWSPEC_ADAPTIVE` and `SLOT_EVICT`.
+
+`profile/foxhound-switches.txt` is the list the translation reads, with the
+command that regenerates it from a clone.
+
+### What foxhound has that ScarlettPort does not
+
+It is not ScarlettPort with pieces missing: it solved some of the same problems
+differently, and one of those is the problem this repository is stuck on.
+
+| | |
+|---|---|
+| `-TiledWindows` | one-sided windows become reserved buffers whose 64 KiB pages get memory only as they are filled; a page never written holds none. This is the shape of the fix for the 24 GB of host-side memory [MEASUREMENTS.md](MEASUREMENTS.md) cannot account for, and foxhound's own note credits the idea to the XCL project — the same source that reading came from |
+| `-TileHeapMb <n>` | MB of tiles in one heap of that pool, 4 to 64 |
+| `-GuardHot <ms>` | maps to `VICTORY_GUARD_PAGES_HOT_MS`, which opens a faulting block whole instead of a page at a time. Their figure: up to nine faults where one did, with 2,900 one-page faults a frame at world entry |
+
+All three are **off by default and untested on either runtime.** Everything in
+MEASUREMENTS.md was measured on ScarlettPort; none of it carries over to
+foxhound without a run.
+
+One caveat from their README: without a *title profile* foxhound runs with
+less, and that profile lives outside their repository.
+
 ## Measured on
 
 | | |

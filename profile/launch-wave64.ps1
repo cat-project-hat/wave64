@@ -203,6 +203,17 @@ param(
     # written at every asking, so it is copied at each refresh that takes it.
     # Nothing is missed either way. UNTESTED.
     [int]$GuardRestUs = 0,
+
+    # foxhound only. One-sided windows become reserved buffers whose 64 KiB
+    # pages get memory only as they are filled; a page never written holds
+    # none. The candidate fix for the host-side memory MEASUREMENTS.md cannot
+    # account for. Off, and untested on either runtime.
+    [switch]$TiledWindows,
+
+    # foxhound only, with -TiledWindows: MB of tiles in one heap of the pool
+    # (64 by default there, held to 4..64). Smaller heaps are given back
+    # sooner when windows go, at the cost of more of them.
+    [int]$TileHeapMb = 0,
     # Read a texture's memory for a refresh without the mapping lock. The
     # engine's fast path is epoch-guarded: it reads the change counter before
     # and after, bails out if it moved or if the read failed, leaves streamed
@@ -319,15 +330,27 @@ $Cache   = $CacheDir
 # own documented command line and have not been tested.
 $Runtimes = @(
     [pscustomobject]@{ Name = 'ScarlettPort'; Tuned = $true;  Form = 'exe'
+                       Prefix = 'SCARLETT'
                        Paths = @('engine\target\release\scarlett.exe') }
     # VIctory takes `run <exe> --execute --console <model>`, the same shape as
     # ScarlettPort, read from its own clap definition rather than guessed. So
-    # the 'exe' form drives it unchanged. It gets no tuning: its switches are
-    # VICTORY_*, ours are SCARLETT_*, and this profile sets none of theirs.
+    # the 'exe' form drives it unchanged.
+    #
+    # foxhound is this engine too: its layer is victory.exe, its settings file
+    # is victory.example.toml and its switches are VICTORY_*, so the same paths
+    # and the same prefix find and drive it. ScarlettPort is a fork of the same
+    # upstream, which is why most switch names match once the prefix is off.
+    #
+    # It IS tuned now. 75 of the 110 switches this profile sets exist in
+    # foxhound under VICTORY_; the other 35 are ScarlettPort's own and are
+    # reported rather than set into the void. foxhound-switches.txt is the
+    # list the translation reads, with the command that regenerates it.
+    #
     # This is also the honest answer to "support AnyXboxX": AnyXboxX itself is
     # gone (HTTP 451), its live continuation El1xr is a GUI launcher of its own
     # that wave64 cannot drive, but the engine both of them run is this one.
-    [pscustomobject]@{ Name = 'VIctory';      Tuned = $false; Form = 'exe'
+    [pscustomobject]@{ Name = 'VIctory / foxhound'; Tuned = $true; Form = 'exe'
+                       Prefix = 'VICTORY'
                        Paths = @('target\release\victory.exe',
                                  'third_party\victory\target\release\victory.exe',
                                  'victory.exe') }
@@ -356,7 +379,8 @@ function Find-Runtime([string]$dir) {
             $exe = Join-Path $dir $rel
             if (Test-Path $exe) {
                 return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir
-                                          Tuned = $r.Tuned; Form = $r.Form }
+                                          Tuned = $r.Tuned; Form = $r.Form
+                                          Prefix = $r.Prefix }
             }
         }
     }
@@ -1199,6 +1223,88 @@ $errLog = $log -replace '\.log$', '.err.log'
 if ($StreamLog) {
     $env:SCARLETT_DSTORAGE_LOG = $log -replace '\.log$', '.stream.tsv'
     Write-Host "Streaming log    $($env:SCARLETT_DSTORAGE_LOG)" -ForegroundColor Cyan
+}
+
+# ---------------------------------------------------------------------------
+# Speak the runtime's own language
+# ---------------------------------------------------------------------------
+# Everything above sets SCARLETT_*, because that is the fork this profile was
+# written against. foxhound and VIctory are the same engine under another name
+# and their switches are VICTORY_*. ScarlettPort is a fork of that upstream, so
+# most names are identical once the prefix is off: of the 110 this profile
+# sets, 75 exist in foxhound and 35 are ScarlettPort's own.
+#
+# Those 35 are not set. Setting VICTORY_GPU_DETILE on a runtime that has never
+# heard of it would do nothing while the screen said it was on, which is worse
+# than saying plainly that it is unavailable. So they are listed, by name, and
+# the list is worth reading: it is what this profile cannot give you on this
+# runtime.
+#
+# The translation happens here, after every switch above has been decided, so
+# nothing has to be written twice.
+if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
+    $known = @{}
+    $manifest = Join-Path $Here ("{0}-switches.txt" -f $rt.Prefix.ToLower())
+    if (-not (Test-Path $manifest) -and $rt.Prefix -eq 'VICTORY') {
+        $manifest = Join-Path $Here 'foxhound-switches.txt'
+    }
+    if (Test-Path $manifest) {
+        foreach ($line in Get-Content -LiteralPath $manifest) {
+            $n = $line.Trim()
+            if ($n -and -not $n.StartsWith('#')) { $known[$n] = $true }
+        }
+    } else {
+        Write-Warning "No switch list for $($rt.Name) at $manifest; translating every switch and hoping."
+    }
+
+    $moved = 0
+    $skipped = @()
+    foreach ($e in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'SCARLETT_*' })) {
+        $bare = $e.Name.Substring('SCARLETT_'.Length)
+        Remove-Item -LiteralPath ("Env:{0}" -f $e.Name) -ErrorAction SilentlyContinue
+        if ($known.Count -eq 0 -or $known.ContainsKey($bare)) {
+            Set-Item -LiteralPath ("Env:{0}_{1}" -f $rt.Prefix, $bare) -Value $e.Value
+            $moved++
+        } else {
+            $skipped += $bare
+        }
+    }
+
+    Write-Host ''
+    Write-Host ("Runtime          {0}" -f $rt.Name) -ForegroundColor Cyan
+    Write-Host ("                 {0} settings sent as {1}_*" -f $moved, $rt.Prefix) -ForegroundColor Cyan
+    if ($skipped.Count -gt 0) {
+        Write-Host ("                 {0} are ScarlettPort's own and are NOT set here:" -f $skipped.Count) -ForegroundColor Yellow
+        foreach ($chunk in 0..[math]::Floor(($skipped.Count - 1) / 4)) {
+            $line = ($skipped | Sort-Object | Select-Object -Skip ($chunk * 4) -First 4) -join ', '
+            Write-Host ("                   {0}" -f $line) -ForegroundColor DarkYellow
+        }
+    }
+    # foxhound's own answers to problems ScarlettPort solves differently, or
+    # not at all. Off by default, every one of them, for the reason this
+    # repository keeps a "what did not pay" section: a switch turned on from
+    # reasoning rather than measurement was wrong here three times today.
+    #
+    # -TiledWindows is the one to try first. It makes one-sided windows
+    # reserved buffers whose 64 KiB pages are given tiles only as they are
+    # filled, so a page never written holds no memory. That is the shape of
+    # the fix for what MEASUREMENTS.md calls the 24 GB of host-side memory:
+    # WDDM charges video memory to the process's commit, and foxhound's own
+    # note on TILE_HEAP_MB credits the idea to the XCL project, which is where
+    # that reading came from. Untested here, on either runtime.
+    if ($TiledWindows) {
+        $env:VICTORY_WINDOWS_TILED = '1'
+        if ($TileHeapMb -gt 0) { $env:VICTORY_TILE_HEAP_MB = "$TileHeapMb" }
+        Write-Host "                 tiled windows on (VICTORY_WINDOWS_TILED)" -ForegroundColor Yellow
+    }
+    # foxhound's equivalent of -GuardHot: a block faulting for this long is
+    # opened whole instead of a page at a time. Its own figure is up to nine
+    # faults where one did, with 2,900 one-page faults a frame at world entry.
+    if ($GuardHot -gt 0) {
+        $env:VICTORY_GUARD_PAGES_HOT_MS = "$GuardHot"
+        Write-Host "                 guard pages hot $GuardHot ms (VICTORY_GUARD_PAGES_HOT_MS)" -ForegroundColor Yellow
+    }
+    Write-Host ''
 }
 
 $proc = Start-Process -FilePath $vic `
