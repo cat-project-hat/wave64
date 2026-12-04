@@ -204,6 +204,7 @@ param(
     # Nothing is missed either way. UNTESTED.
     [int]$GuardRestUs = 0,
     [switch]$GuardRestAb,
+    [switch]$AmbientShape,
 
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
@@ -1383,8 +1384,23 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
     # Only the switch is wired here. The value convention is read from the
     # engine's own strings, not from documentation, and nothing has been
     # measured with it yet.
+    # Without a title profile foxhound's light estimate cannot find the
+    # title's light passes, so its own light runs with nothing to stop its
+    # rays: dark rooms stay black while every lamp and window blows out.
+    # foxhound's own answer for a profile-less run is to find those passes by
+    # their shape. Their note says it is off by default because, checked
+    # against a profile, it found the wrong ones -- so this is a trade, not a
+    # free win, and it is off here unless asked for.
+    if ($AmbientShape) {
+        $env:VICTORY_AMBIENT_SHAPE = '1'
+        Write-Host "                 light passes found by shape (VICTORY_AMBIENT_SHAPE)" -ForegroundColor Yellow
+        Write-Host "                   for a run with no title profile; it can pick wrong passes" -ForegroundColor DarkYellow
+    }
     if ($GuardRestAb) {
-        $env:VICTORY_GUARD_REST_AB = '1'
+        # '1' wrote nothing over a run with the world loaded. Its two
+        # siblings in the engine's strings, VICTORY_GUARD_FIRST and
+        # VICTORY_ASK_PRIORITY, both read "=ab", so that is what is sent now.
+        $env:VICTORY_GUARD_REST_AB = 'ab'
         Write-Host "                 guard rest A/B by turns (VICTORY_GUARD_REST_AB)" -ForegroundColor Yellow
         Write-Host "                   one run alternates; read the guard lines in the err log" -ForegroundColor DarkYellow
     }
