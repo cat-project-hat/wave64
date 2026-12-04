@@ -1360,6 +1360,50 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
         $env:VICTORY_GUARD_PAGES_HOT_MS = "$GuardHot"
         Write-Host "                 guard pages hot $GuardHot ms (VICTORY_GUARD_PAGES_HOT_MS)" -ForegroundColor Yellow
     }
+
+    # -- The BCPack table file ---------------------------------------------
+    # Without it every BCPack texture is filled with flat grey blocks, which
+    # on this title reads as black cutscenes: 2,135 requests and 159 MiB of
+    # grey on the run that found this. foxhound used to ship the file and no
+    # longer does -- its docs/asset-policy.md forbids it -- so a release
+    # folder arrives without it and nothing says why the screen is grey.
+    #
+    # The file is not in this repository either, and must not be: the same
+    # policy applies here. This only POINTS at a copy already on your disk.
+    # Nothing is copied and nothing is downloaded.
+    $bc = $null
+    $beside = Join-Path (Split-Path $vic -Parent) 'bcpack-tables.bin'
+    if (Test-Path $beside) {
+        # foxhound finds this one on its own; saying so beats setting a
+        # variable that changes nothing.
+        Write-Host "                 BCPack tables beside the layer (found by foxhound itself)" -ForegroundColor DarkGray
+    } else {
+        $sp = Split-Path (Split-Path $Here -Parent) -Parent
+        foreach ($cand in @((Join-Path $Here 'bcpack-tables.bin'),
+                            (Join-Path $sp 'ScarlettPort\engine\crates\scarlett-formats\src\bcpack-tables.bin'))) {
+            if (Test-Path $cand) { $bc = $cand; break }
+        }
+        if ($bc) {
+            $env:VICTORY_BCPACK_TABLES = $bc
+            Write-Host ("                 BCPack tables {0} (VICTORY_BCPACK_TABLES)" -f $bc) -ForegroundColor Cyan
+        } else {
+            Write-Host "                 NO BCPack table file: packed textures will be flat grey," -ForegroundColor Red
+            Write-Host "                   which looks like black cutscenes. Put bcpack-tables.bin" -ForegroundColor Red
+            Write-Host "                   beside the layer, or name it in VICTORY_BCPACK_TABLES." -ForegroundColor Red
+        }
+    }
+
+    # -- The pipeline list --------------------------------------------------
+    # `victory.exe title-profile pipelines <out>` writes the pipelines earlier
+    # runs created. It adds nothing while the cache folder still holds that
+    # record -- measured here: 83,558 listed, 83,558 already there, 0 added.
+    # It earns its keep after the cache is cleared or on another PC, so it is
+    # set only when the file is actually there.
+    $plist = Join-Path (Split-Path $vic -Parent) 'pipelines.toml'
+    if (Test-Path $plist) {
+        $env:VICTORY_PIPELINE_LIST = $plist
+        Write-Host "                 pipeline list beside the layer (VICTORY_PIPELINE_LIST)" -ForegroundColor DarkGray
+    }
     Write-Host ''
 }
 

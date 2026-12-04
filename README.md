@@ -371,9 +371,48 @@ PROFILE not-loaded | bcpack=ok
 and `flat grey blocks` stops appearing: **0 occurrences against 2,135 requests
 before.** Verified on a run here.
 
-`PROFILE not-loaded` remains: the title profile also carries the `LEAVE_OUT`
-pipeline list and the shader roles. The tables are the largest missing piece,
-not the only one.
+`launch-wave64.ps1` now does this part for you on a foxhound runtime. If a
+`bcpack-tables.bin` sits beside the layer it says so and leaves foxhound to
+find it; otherwise it looks beside this script and in a ScarlettPort checkout
+next to this one, and names what it found in `VICTORY_BCPACK_TABLES`. With
+nothing to point at, it says in red that packed textures will be flat grey and
+that this looks like black cutscenes, rather than letting you find out in a
+cutscene. **The file is not in this repository and will not be**: foxhound's
+`docs/asset-policy.md` forbids shipping it and the same rule applies here. The
+script only points at a copy already on your disk — it copies nothing and
+downloads nothing.
+
+`PROFILE not-loaded` remains, and cannot be fixed from here. The title profile
+carries the executable patch sites (output size, upscaler route, frame rate),
+the roles its shaders play and its data tables. foxhound's asset policy keeps
+every title profile out of its repository and out of its releases on purpose,
+so there is none to fetch: it is handed out separately through the project's
+own community channels. Without it foxhound runs at the game's own 4K output
+instead of 1440p, with no DLSS, FSR or frame generation, at 30 fps, and its
+light estimate cannot find the game's light passes.
+
+One part of it can be built locally. `victory.exe title-profile pipelines
+<out>` writes the pipelines earlier runs created as a profile's `pipelines`
+table, and `VICTORY_PIPELINE_LIST` reads such a file without a profile. Done
+here: 50,328,705 bytes, and foxhound read it back as `83558 listed, 83558 in
+the record already, 0 added`. **It gained nothing**, which is the expected
+answer — it was written from that same record. It earns its keep after the
+cache is cleared or on another PC. The script sets it only when a
+`pipelines.toml` is actually beside the layer.
+
+That test printed something more useful than the table: `0 made before`. None
+of the 83,558 pipelines was compiled for the current translator-and-driver
+key, so each one was being compiled the first time it was drawn, in play.
+`victory.exe warm --used` compiled the 2,079 the game draws first:
+
+```
+2041 made in 183 s (0 have no host pipeline, 0 ended their process);
+ms each: median 81.9, p90 2829.1, p99 13648.9, most 96415, sum 2276 s
+```
+
+183 s of wall time for 2,276 s of work, none failed. The median is 81.9 ms, not
+the 1,510 ms a single-pipeline sample had suggested; the tail is what hurts, a
+p99 of 13.6 s and a worst case of 96 s compiled while you play.
 
 ## Measured on
 

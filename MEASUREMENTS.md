@@ -297,6 +297,38 @@ that as `xcl shaders <pack> --precompile --pipelines`, with `XCL_PIPELINE_THREAD
 setting the worker count. That is the same shape as this project's own pipeline
 warm step. **Not yet run to completion, so no image and no frame rate.**
 
+## Pipeline compilation, on a foxhound release
+
+The cache folder's record held **83,558 pipelines** the title had created,
+2,079 of them drawn first. `victory.exe warm` reported `0 made before` for the
+current translator-and-driver key: none was compiled, so every one was being
+compiled the first time it was drawn, mid-play.
+
+`victory.exe warm --used`, the 2,079 drawn first:
+
+```
+2041 made in 183 s (0 have no host pipeline, 0 ended their process);
+ms each: median 81.9, p90 2829.1, p99 13648.9, most 96415, sum 2276 s
+```
+
+| | |
+|---|---|
+| Wall time | 183 s |
+| Work done | 2,276 s (12.4x, 8 processes of 2 threads) |
+| Failed | 0 |
+| Median | 81.9 ms |
+| p90 / p99 | 2.83 s / 13.65 s |
+| Worst | 96.4 s |
+
+The median is cheap; the tail is the stutter. A p99 of 13.6 s and a worst case
+of 96 s are what a first run pays while the frame waits. Compiling only the
+2,079 first-drawn takes three minutes and covers the start; the full 83,558 is
+hours and has to be redone after a driver update.
+
+The `pipelines` table generated from that same record (50,328,705 bytes) read
+back as `83558 listed, 83558 in the record already, 0 added`. It gained
+nothing, as it must: it was written from the record it was then compared to.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
