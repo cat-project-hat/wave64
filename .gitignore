@@ -57,3 +57,4 @@ launcher/wave64.ico
 
 # Written by scripts/check.ps1 -Report; CI publishes it with the release.
 check-report.txt
+dist/
