@@ -340,6 +340,41 @@ foxhound without a run.
 One caveat from their README: without a *title profile* foxhound runs with
 less, and that profile lives outside their repository.
 
+### Black cutscenes on a foxhound release: the BCPack tables
+
+Measured here, and worth knowing before blaming the runtime. A foxhound release
+run showed black cutscenes. Its log says why, in its own words:
+
+```
+dstorage: BCPack textures are filled with flat grey blocks: no BCPack table
+file: none named by VICTORY_BCPACK_TABLES, none in a title profile
+(table "bcpack"), and no bcpack-tables.bin beside the title, this program,
+the launcher...
+```
+
+**2,135 requests and 159 MiB of textures were filled with flat grey.** BCPack
+is the console's texture compression; with no tables the runtime cannot decode
+it and substitutes a flat colour, which on a cutscene is most of the screen.
+
+ScarlettPort does not have this problem because it compiles the same table file
+into its binary — `crates/scarlett-formats/src/bcpack-tables.bin`, 77,982 bytes.
+foxhound moved to reading it at run time and its release zip does not carry one.
+
+The fix is to put a `bcpack-tables.bin` in one of the four places it looks.
+Beside `victory.exe` is the simplest. After that the log reads:
+
+```
+BCPack: the table file ...cpack-tables.bin is used (77982 bytes)
+PROFILE not-loaded | bcpack=ok
+```
+
+and `flat grey blocks` stops appearing: **0 occurrences against 2,135 requests
+before.** Verified on a run here.
+
+`PROFILE not-loaded` remains: the title profile also carries the `LEAVE_OUT`
+pipeline list and the shader roles. The tables are the largest missing piece,
+not the only one.
+
 ## Measured on
 
 | | |
