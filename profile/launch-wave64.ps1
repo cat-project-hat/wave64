@@ -412,12 +412,53 @@ if (-not $rt.Tuned) {
 $Root = $rt.Dir
 $vic  = $rt.Exe
 
+# ---------------------------------------------------------------------------
+# What this runtime calls a switch, and whether it has it at all
+# ---------------------------------------------------------------------------
+# Loaded here, before anything is printed, because the panels below name
+# switches on screen. Naming SCARLETT_TEXTURE_SOFT_MB while running foxhound,
+# which has no such switch and will not be given it, is the kind of screen that
+# makes a reader trust a number that was never applied.
+$script:Prefix = if ($rt.Prefix) { $rt.Prefix } else { 'SCARLETT' }
+$script:Known  = @{}
+if ($script:Prefix -ne 'SCARLETT') {
+    $manifest = Join-Path $Here ("{0}-switches.txt" -f $script:Prefix.ToLower())
+    if (-not (Test-Path $manifest) -and $script:Prefix -eq 'VICTORY') {
+        $manifest = Join-Path $Here 'foxhound-switches.txt'
+    }
+    if (Test-Path $manifest) {
+        foreach ($line in Get-Content -LiteralPath $manifest) {
+            $n = $line.Trim()
+            if ($n -and -not $n.StartsWith('#')) { $script:Known[$n] = $true }
+        }
+    }
+}
+
+# The name to print for a switch: this runtime's own, or a plain statement that
+# it does not have one.
+function Switch-Label([string]$bare) {
+    if ($script:Prefix -eq 'SCARLETT' -or $script:Known.Count -eq 0 -or $script:Known.ContainsKey($bare)) {
+        return "{0}_{1}" -f $script:Prefix, $bare
+    }
+    return "not on $($rt.Name)"
+}
+
 # -- Locate your own copy ---------------------------------------------------
 $TitleExe = 'game_scarlett_master.exe'
 $Game = $GameDir
 if (-not $Game) { $Game = $env:SCARLETT_GAME_DIR }
 if (-not $Game) {
+    # ScarlettPort keeps its settings at engine\scarlett.toml; foxhound and
+    # VIctory keep theirs beside the layer as victory.toml. Look for whichever
+    # this runtime has rather than assuming the fork this profile grew up with.
     $toml = Join-Path $Root 'engine\scarlett.toml'
+    if (-not (Test-Path $toml)) {
+        foreach ($cand in @((Join-Path $Root 'victory.toml'),
+                            (Join-Path (Split-Path $rt.Exe -Parent) 'victory.toml'),
+                            (Join-Path $Root 'scarlett.toml'))) {
+            if (Test-Path $cand) { $toml = $cand; break }
+        }
+    }
     if (Test-Path $toml) {
         $m = Select-String -Path $toml -Pattern "^\s*game_dir\s*=\s*['`"](.+)['`"]" | Select-Object -First 1
         if ($m) { $Game = $m.Matches[0].Groups[1].Value }
@@ -463,13 +504,33 @@ function Install-AgilitySdk([string]$into, [string]$version = '1.614.1') {
 }
 
 if ($rt.Tuned) {
-    $d3dDir  = Join-Path $Root 'engine\target\release\D3D12'
+    # The Agility runtime sits beside the layer, whatever the layer is called.
+    # Deriving it from the exe we actually found, rather than from
+    # ScarlettPort's engine\target\release, is what makes this work on
+    # foxhound, whose victory.exe sits at target\release or at the top of a
+    # release zip. Keep the old path as the fallback so nothing moves for
+    # ScarlettPort when the exe is somewhere unusual.
+    $d3dDir  = Join-Path (Split-Path $rt.Exe -Parent) 'D3D12'
+    if (-not (Test-Path (Join-Path $d3dDir 'D3D12Core.dll'))) {
+        $legacy = Join-Path $Root 'engine\target\release\D3D12'
+        if (Test-Path (Join-Path $legacy 'D3D12Core.dll')) { $d3dDir = $legacy }
+    }
     $agility = Join-Path $d3dDir 'D3D12Core.dll'
     if ((-not (Test-Path $agility)) -and $GetD3D12) { Install-AgilitySdk $d3dDir }
     if (-not (Test-Path $agility)) {
-        throw ("D3D12Core.dll is missing from $d3dDir.`n" +
-               "Run this script once with -GetD3D12 to fetch it from Microsoft's NuGet package, " +
-               "or use ScarlettPort's own: scarlett get-d3d12")
+        if ($script:Prefix -eq 'SCARLETT') {
+            # ScarlettPort needs the Agility runtime put there by us or by its
+            # own get-d3d12, and will not start without it. Refuse plainly.
+            throw ("D3D12Core.dll is missing from $d3dDir.`n" +
+                   "Run this script once with -GetD3D12 to fetch it from Microsoft's NuGet package, " +
+                   "or use ScarlettPort's own: scarlett get-d3d12")
+        }
+        # Another runtime, a release download most likely. foxhound ships as a
+        # zip whose launcher fetches the newer Direct3D 12 runtime itself when
+        # Windows needs it, so a missing D3D12 folder here is not our business
+        # to refuse over: say it and let the runtime decide.
+        Write-Host "Direct3D 12      left to $($rt.Name) (no D3D12 folder beside its exe)" -ForegroundColor DarkYellow
+        $d3dDir = $null
     }
 }
 
@@ -618,14 +679,14 @@ if ($cardMB -gt 0) {
     Write-Warning "Card memory could not be read; leaving the card budget to the system."
 }
 
-Write-Host ("Texture RAM cap  {0,8} MB (SCARLETT_TEXTURE_SOFT_MB)" -f $textureSoftMB)
+Write-Host ("Texture RAM cap  {0,8} MB ({1})" -f $textureSoftMB, (Switch-Label 'TEXTURE_SOFT_MB'))
 if ($lowRam) {
     Write-Host ("Low-RAM profile  on ({0} MB installed): Series S, adaptive give-back," -f $installedRamMB) -ForegroundColor Yellow
     Write-Host  "                 a quarter of RAM kept resident instead of half." -ForegroundColor Yellow
     Write-Host  "                 -NoLowRam turns it off." -ForegroundColor Yellow
 }
 if ($vramBudgetMB -gt 0) {
-    Write-Host ("Card budget      {0,8} MB (SCARLETT_VRAM_BUDGET_MB)" -f $vramBudgetMB)
+    Write-Host ("Card budget      {0,8} MB ({1})" -f $vramBudgetMB, (Switch-Label 'VRAM_BUDGET_MB'))
 }
 
 # ---------------------------------------------------------------------------
@@ -676,7 +737,11 @@ New-Item -ItemType Directory -Force $Cache | Out-Null
 # the setting stays opt-in behind this variable. The files are created under
 # <cache>\physical-pages, delete-on-close.
 if (-not $NoFileBacked) {
-    if ($cFree -lt 24576) {
+    if ((Switch-Label 'FILE_BACKED_PAGES') -notlike '*_FILE_BACKED_PAGES') {
+        # ScarlettPort's own; foxhound has no equivalent. Say so rather than
+        # print a page pool that will not exist.
+        Write-Host "Page pool        Windows' own (no file-backed pages on $($rt.Name))" -ForegroundColor DarkYellow
+    } elseif ($cFree -lt 24576) {
         Write-Warning ("Under 24 GB free on $cacheDrive ({0} MB): file-backed pages left off." -f $cFree)
     } else {
         $env:SCARLETT_FILE_BACKED_PAGES = '1'
@@ -1243,18 +1308,9 @@ if ($StreamLog) {
 # The translation happens here, after every switch above has been decided, so
 # nothing has to be written twice.
 if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
-    $known = @{}
-    $manifest = Join-Path $Here ("{0}-switches.txt" -f $rt.Prefix.ToLower())
-    if (-not (Test-Path $manifest) -and $rt.Prefix -eq 'VICTORY') {
-        $manifest = Join-Path $Here 'foxhound-switches.txt'
-    }
-    if (Test-Path $manifest) {
-        foreach ($line in Get-Content -LiteralPath $manifest) {
-            $n = $line.Trim()
-            if ($n -and -not $n.StartsWith('#')) { $known[$n] = $true }
-        }
-    } else {
-        Write-Warning "No switch list for $($rt.Name) at $manifest; translating every switch and hoping."
+    $known = $script:Known
+    if ($known.Count -eq 0) {
+        Write-Warning "No switch list for $($rt.Name); translating every switch and hoping."
     }
 
     $moved = 0
