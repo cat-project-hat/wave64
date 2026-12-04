@@ -687,6 +687,17 @@ if ($lowRam) {
 }
 if ($vramBudgetMB -gt 0) {
     Write-Host ("Card budget      {0,8} MB ({1})" -f $vramBudgetMB, (Switch-Label 'VRAM_BUDGET_MB'))
+    # Measured, not reasoned: -CardBudgetMb 8192 on a 16,337 MB card reached
+    # "no room, new textures wait" in 54 s, which the default budget never did.
+    # Of the line it enforces, 3,425 MB is render targets and card copies, not
+    # textures, so the cap comes almost entirely out of streaming headroom. It
+    # did save host commit -- 12.04 GB against 13.98 GB at the same age -- so
+    # the switch is not useless, just wrong on a card with memory to spare.
+    if ($CardBudgetMb -gt 0 -and $cardMB -gt 0 -and $vramBudgetMB -lt ($cardMB * 0.6)) {
+        Write-Host ("                 under 60 percent of this card's {0} MB. Measured here at" -f $cardMB) -ForegroundColor Yellow
+        Write-Host  "                 8192 MB: textures waited for room within a minute, while" -ForegroundColor Yellow
+        Write-Host  "                 3425 MB of the line went to render targets and card copies." -ForegroundColor Yellow
+    }
 }
 
 # ---------------------------------------------------------------------------

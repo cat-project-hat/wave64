@@ -238,7 +238,44 @@ budget does. The cost would be texture residency: a smaller budget means more
 streaming, and the streaming latency table above says what that costs on each
 drive.
 
-**Untested.** It is a hypothesis with arithmetic behind it, not a result.
+#### Measured: it works, by a third of what was predicted, and it costs
+
+Two runs of the same script, same release, same flags but for the budget,
+sampled at the same process ages. **At the menu and intro only** — nobody was
+at the controls, so these are not the world-loaded figures of the table above
+and must not be compared to them.
+
+| Process age | Default budget (13,913 MB) | `-CardBudgetMb 8192` |
+|---|---|---|
+| ~20 s | 12.09 GB committed | 11.77 GB |
+| ~32 s | 13.98 GB | 12.04 GB |
+| ~45 s | 13.95 GB | — (title suspended) |
+
+The budget fell by 5,721 MB and host commit fell by **1.94 GB**, about a third
+of it. So the direction of the hypothesis holds — card memory does count
+against host commit here — but the prediction above, that commit "should fall
+by about as much as the budget does", was **wrong**. Most of a budget is
+headroom that was never committed.
+
+And it costs. With 8,192 MB the texture queue reached its line in 54 s:
+
+```
+4274 MB in use - 0 MB free in texture blocks + 850 MB kept for card copies
+of title buffers + 2575 MB kept for render targets = 7699 MB against a line
+of 13145 MB... no room, new textures wait
+```
+
+**`no room, new textures wait`**, which never appeared in the default run (0
+occurrences against 1). The reason is in the breakdown: of the 7,424 MB line,
+**3,425 MB is not textures** — 2,575 MB of render targets and 850 MB of card
+copies, both unchanged between the two runs. Textures in use were nearly the
+same either way (4,274 MB against 4,472 MB). The cap takes its 5.7 GB entirely
+out of headroom, and on a 16,337 MB card that headroom is what the streaming
+runs on.
+
+The switch is therefore real but narrow: worth it on a card small enough that
+the host is starved anyway, wrong on a card with memory to spare. The script
+now says so when the budget is under 60 % of the card.
 
 ## What did not pay
 

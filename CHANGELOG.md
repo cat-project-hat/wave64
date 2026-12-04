@@ -4,6 +4,62 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.14 — 2026-12-04
+
+### Added
+
+- **foxhound is driven as a first-class runtime.** Pointing `-ScarlettDir` at
+  an unpacked release folder is enough: 53 of this profile's settings are sent
+  under foxhound's own `VICTORY_*` names and the 18 that are ScarlettPort's own
+  are named on screen rather than set into the void. `foxhound-switches.txt`
+  holds the 699 switch names the translation reads, with the command that
+  regenerates it.
+
+- **The BCPack table file is found for you.** A foxhound release arrives
+  without `bcpack-tables.bin`, and without it every BCPack texture is filled
+  with flat grey — on this title, 2,135 requests and 159 MiB of grey, which
+  reads as black cutscenes. The script now says so when the file is beside the
+  layer, otherwise looks beside itself and in a ScarlettPort checkout next to
+  it and names what it found in `VICTORY_BCPACK_TABLES`, and failing that says
+  in red what the grey means. Verified *(here)*: **0 flat-grey occurrences**
+  against 2,135 before. The file is not in this repository and will not be —
+  foxhound's `docs/asset-policy.md` forbids shipping it and the same rule
+  applies here; the script only points at a copy already on your disk.
+
+- `VICTORY_PIPELINE_LIST` is set when a `pipelines.toml` is beside the layer.
+
+### Measured
+
+- **`-CardBudgetMb` works, by a third of what was predicted, and it costs.**
+  Two runs, same release, same flags but for the budget, sampled at the same
+  process ages at the menu *(here)*: the budget fell 5,721 MB and host commit
+  fell **1.94 GB** (12.04 GB against 13.98 GB), so card memory does count
+  against host commit — but the earlier prediction that commit would fall by
+  about as much as the budget was wrong. At 8,192 MB on a 16,337 MB card the
+  texture queue reached its line in 54 s and said `no room, new textures wait`,
+  which the default budget never did; of that line **3,425 MB is render targets
+  and card copies, not textures**. The script now warns under 60 % of the card.
+
+- **The pipeline cache was empty for the current driver key** (`0 made
+  before` of 83,558), so every pipeline was being compiled the first time it
+  was drawn, in play. `victory.exe warm --used` compiled the 2,079 drawn first
+  in **183 s**, none failed, median 81.9 ms, p99 13.65 s, worst 96.4 s. A later
+  run loaded 1,167 pipelines from the library instead of compiling them.
+
+- A `pipelines` table generated from the cache record read back as `83558
+  listed, 83558 in the record already, 0 added`. **It gained nothing**, as it
+  must — it was written from the record it was compared to. It earns its keep
+  after the cache is cleared or on another PC.
+
+### Known gap
+
+- foxhound reports `PROFILE not-loaded` and this cannot be fixed from here.
+  Its asset policy keeps every title profile out of the repository and out of
+  the releases on purpose, so there is none to fetch; it is handed out
+  separately through the project's own channels. Without it foxhound runs at
+  the game's own 4K output instead of 1440p, with no DLSS, FSR or frame
+  generation, and at 30 fps.
+
 ## 0.3.11 — 2026-12-02
 
 ### Added

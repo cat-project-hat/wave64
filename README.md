@@ -332,10 +332,28 @@ differently, and one of those is the problem this repository is stuck on.
 | `-TiledWindows` | one-sided windows become reserved buffers whose 64 KiB pages get memory only as they are filled; a page never written holds none. This is the shape of the fix for the 24 GB of host-side memory [MEASUREMENTS.md](MEASUREMENTS.md) cannot account for, and foxhound's own note credits the idea to the XCL project — the same source that reading came from |
 | `-TileHeapMb <n>` | MB of tiles in one heap of that pool, 4 to 64 |
 | `-GuardHot <ms>` | maps to `VICTORY_GUARD_PAGES_HOT_MS`, which opens a faulting block whole instead of a page at a time. Their figure: up to nine faults where one did, with 2,900 one-page faults a frame at world entry |
+| `-CardBudgetMb <n>` | **measured on foxhound, and it cuts both ways.** It caps what the layer asks of the card, which does reduce host commit — 12.04 GB against 13.98 GB at the same process age — because WDDM charges card memory to the process. But at 8192 MB on a 16,337 MB card the texture queue reached its line in 54 s and said `no room, new textures wait`, which the default budget never did. Of the line, 3,425 MB is render targets and card copies, not textures, so the cap comes almost entirely out of streaming headroom. Worth it on a card small enough that the host is starved anyway; wrong on a card with memory to spare, and the script now says so under 60 % of the card. See [MEASUREMENTS.md](MEASUREMENTS.md#measured-it-works-by-a-third-of-what-was-predicted-and-it-costs) |
 
-All three are **off by default and untested on either runtime.** Everything in
-MEASUREMENTS.md was measured on ScarlettPort; none of it carries over to
+`-CardBudgetMb` has now been measured on foxhound. The other three are **off by
+default and untested on either runtime**, and everything else in
+MEASUREMENTS.md was measured on ScarlettPort; none of that carries over to
 foxhound without a run.
+
+### What a foxhound run looks like now
+
+Pointing `-ScarlettDir` at an unpacked release folder is enough:
+
+```
+Runtime          VIctory / foxhound  (...oxhound-windows-x64)
+Card budget          8192 MB (VICTORY_VRAM_BUDGET_MB)
+                 53 settings sent as VICTORY_*
+                 18 are ScarlettPort's own and are NOT set here:
+                 BCPack tables beside the layer (found by foxhound itself)
+                 pipeline list beside the layer (VICTORY_PIPELINE_LIST)
+```
+
+53 of this profile's settings reach foxhound under its own names; the 18 that
+are ScarlettPort's own are named rather than set into the void.
 
 One caveat from their README: without a *title profile* foxhound runs with
 less, and that profile lives outside their repository.
