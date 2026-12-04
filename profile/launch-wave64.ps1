@@ -203,6 +203,7 @@ param(
     # written at every asking, so it is copied at each refresh that takes it.
     # Nothing is missed either way. UNTESTED.
     [int]$GuardRestUs = 0,
+    [switch]$GuardRestAb,
 
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
@@ -1370,6 +1371,22 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
     if ($GuardHot -gt 0) {
         $env:VICTORY_GUARD_PAGES_HOT_MS = "$GuardHot"
         Write-Host "                 guard pages hot $GuardHot ms (VICTORY_GUARD_PAGES_HOT_MS)" -ForegroundColor Yellow
+    }
+    # The engine's own A/B for the guard rest, which is the answer to the
+    # measurement problem this repository kept hitting: page guards are the
+    # largest single cost at 38.9-44.1 ms a frame, but comparing two runs is
+    # worthless because no two runs load the same scene. The engine's string
+    # for this switch reads "the rest of blocks just written by turns", and
+    # its sibling VICTORY_GUARD_FIRST=ab says "by turns, 20 seconds each", so
+    # one run alternates the behaviour and compares it against itself.
+    #
+    # Only the switch is wired here. The value convention is read from the
+    # engine's own strings, not from documentation, and nothing has been
+    # measured with it yet.
+    if ($GuardRestAb) {
+        $env:VICTORY_GUARD_REST_AB = '1'
+        Write-Host "                 guard rest A/B by turns (VICTORY_GUARD_REST_AB)" -ForegroundColor Yellow
+        Write-Host "                   one run alternates; read the guard lines in the err log" -ForegroundColor DarkYellow
     }
 
     # -- The BCPack table file ---------------------------------------------
