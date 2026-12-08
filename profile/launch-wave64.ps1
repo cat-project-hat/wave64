@@ -540,6 +540,17 @@ function Switch-Label([string]$bare) {
     return "not on $($rt.Name)"
 }
 
+# Set one of this runtime's own switches, under its own prefix, and only if
+# its manifest lists it. Written after a larp run set VICTORY_BCPACK_TABLES
+# on a runtime that has no such switch: the whole point of the manifest is
+# that this profile does not set names into the void, and the blocks below
+# were spelling VICTORY_ out by hand. Returns $true when it was set.
+function Set-Switch([string]$bare, [string]$value) {
+    if ($script:Known.Count -gt 0 -and -not $script:Known.ContainsKey($bare)) { return $false }
+    Set-Item -LiteralPath ("Env:{0}_{1}" -f $script:Prefix, $bare) -Value $value
+    return $true
+}
+
 # -- Locate your own copy ---------------------------------------------------
 $TitleExe = 'game_scarlett_master.exe'
 $Game = $GameDir
@@ -1476,16 +1487,22 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
     # note on TILE_HEAP_MB credits the idea to the XCL project, which is where
     # that reading came from. Untested here, on either runtime.
     if ($TiledWindows) {
-        $env:VICTORY_WINDOWS_TILED = '1'
-        if ($TileHeapMb -gt 0) { $env:VICTORY_TILE_HEAP_MB = "$TileHeapMb" }
-        Write-Host "                 tiled windows on (VICTORY_WINDOWS_TILED)" -ForegroundColor Yellow
+        if (Set-Switch 'WINDOWS_TILED' '1') {
+            if ($TileHeapMb -gt 0) { [void](Set-Switch 'TILE_HEAP_MB' "$TileHeapMb") }
+            Write-Host ("                 tiled windows on ({0})" -f (Switch-Label 'WINDOWS_TILED')) -ForegroundColor Yellow
+        } else {
+            Write-Host ("                 -TiledWindows: {0}" -f (Switch-Label 'WINDOWS_TILED')) -ForegroundColor DarkYellow
+        }
     }
     # foxhound's equivalent of -GuardHot: a block faulting for this long is
     # opened whole instead of a page at a time. Its own figure is up to nine
     # faults where one did, with 2,900 one-page faults a frame at world entry.
     if ($GuardHot -gt 0) {
-        $env:VICTORY_GUARD_PAGES_HOT_MS = "$GuardHot"
-        Write-Host "                 guard pages hot $GuardHot ms (VICTORY_GUARD_PAGES_HOT_MS)" -ForegroundColor Yellow
+        if (Set-Switch 'GUARD_PAGES_HOT_MS' "$GuardHot") {
+            Write-Host ("                 guard pages hot $GuardHot ms ({0})" -f (Switch-Label 'GUARD_PAGES_HOT_MS')) -ForegroundColor Yellow
+        } else {
+            Write-Host ("                 -GuardHot: {0}" -f (Switch-Label 'GUARD_PAGES_HOT_MS')) -ForegroundColor DarkYellow
+        }
     }
     # The engine's own A/B for the guard rest, which is the answer to the
     # measurement problem this repository kept hitting: page guards are the
@@ -1506,15 +1523,18 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
     # against a profile, it found the wrong ones -- so this is a trade, not a
     # free win, and it is off here unless asked for.
     if ($AmbientShape) {
-        $env:VICTORY_AMBIENT_SHAPE = '1'
-        Write-Host "                 light passes found by shape (VICTORY_AMBIENT_SHAPE)" -ForegroundColor Yellow
+        if (Set-Switch 'AMBIENT_SHAPE' '1') {
+            Write-Host ("                 light passes found by shape ({0})" -f (Switch-Label 'AMBIENT_SHAPE')) -ForegroundColor Yellow
+        } else {
+            Write-Host ("                 -AmbientShape: {0}" -f (Switch-Label 'AMBIENT_SHAPE')) -ForegroundColor DarkYellow
+        }
         Write-Host "                   for a run with no title profile; it can pick wrong passes" -ForegroundColor DarkYellow
     }
     if ($GuardRestAb) {
         # '1' wrote nothing over a run with the world loaded. Its two
         # siblings in the engine's strings, VICTORY_GUARD_FIRST and
         # VICTORY_ASK_PRIORITY, both read "=ab", so that is what is sent now.
-        $env:VICTORY_GUARD_REST_AB = 'ab'
+        [void](Set-Switch 'GUARD_REST_AB' 'ab')
         Write-Host "                 guard rest A/B by turns (VICTORY_GUARD_REST_AB)" -ForegroundColor Yellow
         Write-Host "                   one run alternates; read the guard lines in the err log" -ForegroundColor DarkYellow
     }
@@ -1542,8 +1562,9 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
             if (Test-Path $cand) { $bc = $cand; break }
         }
         if ($bc) {
-            $env:VICTORY_BCPACK_TABLES = $bc
-            Write-Host ("                 BCPack tables {0} (VICTORY_BCPACK_TABLES)" -f $bc) -ForegroundColor Cyan
+            if (Set-Switch 'BCPACK_TABLES' $bc) {
+                Write-Host ("                 BCPack tables {0} ({1})" -f $bc, (Switch-Label 'BCPACK_TABLES')) -ForegroundColor Cyan
+            }
         } else {
             Write-Host "                 NO BCPack table file: packed textures will be flat grey," -ForegroundColor Red
             Write-Host "                   which looks like black cutscenes. Put bcpack-tables.bin" -ForegroundColor Red
@@ -1559,8 +1580,9 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
     # set only when the file is actually there.
     $plist = Join-Path (Split-Path $vic -Parent) 'pipelines.toml'
     if (Test-Path $plist) {
-        $env:VICTORY_PIPELINE_LIST = $plist
-        Write-Host "                 pipeline list beside the layer (VICTORY_PIPELINE_LIST)" -ForegroundColor DarkGray
+        if (Set-Switch 'PIPELINE_LIST' $plist) {
+            Write-Host ("                 pipeline list beside the layer ({0})" -f (Switch-Label 'PIPELINE_LIST')) -ForegroundColor DarkGray
+        }
     }
     Write-Host ''
 }
