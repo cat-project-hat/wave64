@@ -19,6 +19,8 @@
 #   -SeriesS             Series S profile (less memory, the title asks for less)
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
+#   -WarmAll             warm every recorded pipeline, not only the ones the
+#                        title draws first (hours instead of minutes)
 #   -ThinThreads <n>     override the recording pool size, to A/B it
 #   -KeepRamGb <n>       minimum working set kept in RAM for the title, in GB.
 #                        Default: half of installed RAM. 0 turns it off.
