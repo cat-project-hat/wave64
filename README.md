@@ -301,6 +301,68 @@ behind.
 Checked by reading both sources, not by assuming.
 </details>
 
+### On foxhound the mechanism is named in the source, with its own counts
+
+ScarlettPort's side of this is the hypothesis above. foxhound's side is not a
+hypothesis: it writes down both halves of the flicker and how many textures
+each cost it. Read out of `victory-gpu` on 2026-12-08, with its own session
+numbers quoted rather than restated.
+
+**Half one: a slot that goes black while the title moves it.** From
+`descriptor/host.rs`: *"a title that moves a texture in its streaming memory
+unmaps it before it maps it again, and what was shown went black for the
+pictures in between (session play-1125-0127: faces, books, posters and sleeves
+for 0.3 to 2 s)"*. That is the complaint, in upstream's own words, down to the
+objects. Two switches already answer it, **both already on the right setting by
+default**, so the useful thing here is to say so and not touch them:
+
+| Switch | Default | What the other value does |
+|---|---|---|
+| `VICTORY_TEXTURE_AWAY_MS` | `3000` | A slot found unmapped is kept 3 s before being given up, which covers the 0.3-2 s stall it measured. `0` gives it up at once -- the blinking itself |
+| `VICTORY_GONE_NEUTRAL` | on | A given-up slot shows a grey stand-in of its kind and goes first in the queue when its memory returns. `=0` leaves a null view, and *"a null view reads black"* |
+
+`-TextureAwayMs <n>` raises the first one for a title that stalls longer than
+3 s. It is not lowered here and the run says so if you pass something under
+foxhound's own 3000.
+
+**Half two: host copies evicted, then uploaded again.** The eviction rule, from
+`host.rs`, is a three-step line against the card budget: below the line less
+2% of it, nothing goes for ten minutes; from there to 5% over the line,
+anything idle 5 s goes; above that, 1.5 s. The cost of getting this wrong is
+written down twice:
+
+- session `play-1125-0203`: everything idle 2.5 s went from 75% of the budget
+  on -- *"61,000 of them in the first 300 s ... of which 13,000 were made and
+  uploaded again"*.
+- session `play-1125-0127`: *"88,000 of them (31 GB) went after 5 s with 7 GB
+  of the card free, and 24,700 (12 GB) had to be made and uploaded again"*.
+
+A texture uploaded again is a texture that was not there when something looked
+at it. That is the flicker, counted.
+
+**So the lever is headroom, not a smaller budget.** Below the line nothing is
+evicted at all for ten minutes. Anything that pushes card use over the line
+turns ten minutes of retention into 1.5 seconds. This retroactively explains a
+harm measured here earlier and recorded in
+[MEASUREMENTS.md](MEASUREMENTS.md): `-CardBudgetMb 8192` produced *"no room,
+new textures wait"*. It was not a coincidence -- shrinking the budget moves the
+line down under the working set.
+
+**And upstream's own advice does not fit this card.** The line, unset, is the
+budget less the larger of 768 MB and a twentieth of it, floored at 90%. The
+source note says 90% leaves *"1,020 MB of 10,200 ... unused while thousands of
+textures wait (runs 170-174)"* and that *"94 gives the textures about that much
+back"* -- correct on the 10 GB card it was written for. On the 16,368 MB card
+here the unset line is already **95%**, so setting 94 would start eviction
+**earlier**. `-TextureRoomPercent <n>` exists for cards where it helps, and it
+computes and prints the default line for your card next to your value, saying
+`later`, `EARLIER` or `at the same point`. Verified: `-TextureRoomPercent 94`
+on this machine prints `unset it would be 95 percent of this 16368 MB card, so
+this starts eviction EARLIER`.
+
+Neither new option has been measured against a flicker count yet. The
+mechanism and the defaults are from source; the before/after is not done.
+
 ## The forks: one engine under many names
 
 Almost every build in this scene is the same engine renamed. The rename goes
@@ -404,6 +466,8 @@ What **is** wired is the one thing larp documents and the others do not:
 |---|---|
 | `-PipelineHoldDrawn` | larp's `pipeline_hold`, in its own words: *"What the first screen waits for: all (every shader the game made before) or **drawn** (only those drawn in earlier sessions: faster to the menu, the rest is built while you play)."* That is the same trade `warm --used` turned out to be worth on foxhound — 2,079 pipelines in 183 s against hours for all 83,558. larp defaults to `all`; this does not change its default, it only lets you ask for the other. Untested here |
 | `-StreamBudgetMb <n>` | larp takes the streaming budget on its command line, `--stream-budget`, and its own `options.ini` names the console's figures while doing so: *"a number lower than the game's own (**6236 as a Series X**, 3977 as a Series S)"*. That is the only place in any of these projects where the console's streaming budget is written down. The script says which side of those two figures your number falls on, and refuses to pretend on a runtime that has no such argument. **Untested here at any value** — larp's own warning is the flicker this repository set out to avoid: *"The game drops texture detail to fit; too low and textures load and drop in turn."* |
+| `-TextureAwayMs <n>` | How long a texture slot found unmapped is kept before being given up, in ms. foxhound's default is 3000, set to cover the 0.3-2 s stall it measured when a title moves a texture in streaming memory; raise it for a title that stalls longer. Values under 3000 are passed but flagged on screen, and 0 (give up at once) is the blinking itself. foxhound only. Not measured against a flicker count |
+| `-TextureRoomPercent <n>` | Where host copies of textures start being let go, as a percentage of the card budget (foxhound clamps to 50-97). Unset, the line is the budget less the larger of 768 MB and a twentieth of it, floored at 90 percent. Below that line less 2 percent nothing is evicted for ten minutes, so **headroom is the anti-flicker lever and a smaller budget is the opposite**. The run computes the default line for your card and says whether your value starts eviction later or earlier -- on the 16,368 MB card here, upstream's own suggested 94 is earlier than the 95 it already uses. foxhound only |
 | `-EnvPrefix <NAME>` | Forces the switch prefix instead of taking it from the layer's exe name. Every fork read so far names its switches after its own exe — `victory.exe` with `VICTORY_*`, `larp.exe` with `LARP_*` — so this is only needed by a fork that renamed the exe and kept the old switch names. The run prints a yellow line when it is in force, so a wrong guess is visible rather than silent. Verified on a fixture: `-EnvPrefix victory` on a folder holding `bin\kestrel.exe` sent `VICTORY_*` |
 
 Read from larp's own `bin\launch.ps1`, which also fixes its command line:

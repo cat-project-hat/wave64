@@ -8,6 +8,34 @@ measured on the single machine described in the README; figures marked
 
 ### Added
 
+- **The flicker mechanism on foxhound, read out of its source rather than
+  guessed.** `victory-gpu` names both halves and counts what each cost it: a
+  slot that goes black while the title moves a texture in streaming memory
+  (*"faces, books, posters and sleeves for 0.3 to 2 s"*), and host copies
+  evicted then uploaded again (*"24,700 (12 GB) had to be made and uploaded
+  again"* in one session, 13,000 in another). Two switches answer the first
+  and both are already on the right default (`TEXTURE_AWAY_MS=3000`,
+  `GONE_NEUTRAL` on), so this profile leaves them alone and says why.
+- **`-TextureAwayMs <n>`** raises the 3 s window for a title that stalls
+  longer. Values under foxhound's own 3000 are flagged on screen.
+- **`-TextureRoomPercent <n>`** sets where eviction starts. The run computes
+  foxhound's default line for your card and prints whether your value starts
+  eviction `later`, `EARLIER` or `at the same point`. On the 16,368 MB card
+  here that default is 95 percent, so upstream's own suggested 94 -- correct
+  for the 10 GB card its note was written for -- would make things worse.
+  Verified in a dry run.
+- Neither option is measured against a flicker count yet. The mechanism and
+  the defaults are from source; the before/after is not done.
+
+### Explained
+
+- The harm measured earlier from `-CardBudgetMb 8192` (*"no room, new
+  textures wait"*) now has a cause: below the eviction line less 2 percent of
+  the budget nothing is let go for ten minutes, and shrinking the budget moves
+  that line down under the working set, turning ten minutes of retention into
+  1.5 seconds. Headroom is the anti-flicker lever; a smaller budget is the
+  opposite of one.
+
 - **A build whose folder holds nothing but the exe is now driven too.** The
   three source-tree signals (`.<name>-root`, `apps\<name>`,
   `<name>.example.toml`) are absent from a release zip, so after they come to

@@ -207,6 +207,27 @@ param(
     [int]$GuardRestUs = 0,
     [switch]$GuardRestAb,
     [switch]$AmbientShape,
+
+    # Flicker. foxhound names this one itself: a title that moves a texture
+    # in its streaming memory unmaps it before mapping it again, and what was
+    # on screen went black in between -- its own session play-1125-0127:
+    # "faces, books, posters and sleeves for 0.3 to 2 s". It waits
+    # TEXTURE_AWAY_MS (3000 by default) before giving the slot up, which
+    # already covers that window; raise it for a title that stalls longer.
+    # 0 gives the slot up at once, which is the blinking this repository set
+    # out to avoid, so 0 is refused here.
+    [int]$TextureAwayMs = 0,
+
+    # Where host copies of textures start being let go. Under the line less
+    # 2 percent of the budget nothing goes for 10 minutes; from the line to
+    # 5 percent over it, anything idle 5 s goes; above that, 1.5 s. Evicted
+    # textures are uploaded again when they are looked at, which is the other
+    # half of the flicker: foxhound counted 24,700 of them (12 GB) made and
+    # uploaded again in one session, and 13,000 in another. Unset, the line
+    # is the budget less the larger of 768 MB and a twentieth of it, floored
+    # at 90 percent -- 95 percent of a 16 GB card. Setting this replaces
+    # that with a flat percentage, clamped by foxhound to 50-97.
+    [int]$TextureRoomPercent = 0,
     [switch]$WarmAll,
     [int]$StreamBudgetMb = 0,
     [switch]$PipelineHoldDrawn,
@@ -1594,6 +1615,38 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
             Write-Host ("                 -AmbientShape: {0}" -f (Switch-Label 'AMBIENT_SHAPE')) -ForegroundColor DarkYellow
         }
         Write-Host "                   for a run with no title profile; it can pick wrong passes" -ForegroundColor DarkYellow
+    }
+
+    # The two flicker switches above. Both are foxhound's; neither exists on
+    # larp or longroad, so Set-Switch drops them there and says so.
+    if ($TextureAwayMs -gt 0) {
+        if (Set-Switch 'TEXTURE_AWAY_MS' "$TextureAwayMs") {
+            Write-Host ("                 a slot streamed out is kept {0} ms before it is given up ({1})" -f $TextureAwayMs, (Switch-Label 'TEXTURE_AWAY_MS')) -ForegroundColor Yellow
+            if ($TextureAwayMs -lt 3000) {
+                Write-Host "                   below foxhound's own 3000 ms, which was set to cover a 0.3 to 2 s stall" -ForegroundColor Yellow
+            }
+        } else {
+            Write-Host ("                 -TextureAwayMs: {0}" -f (Switch-Label 'TEXTURE_AWAY_MS')) -ForegroundColor DarkYellow
+        }
+    }
+    if ($TextureRoomPercent -gt 0) {
+        if ($TextureRoomPercent -lt 50 -or $TextureRoomPercent -gt 97) {
+            Write-Host ("                 -TextureRoomPercent {0} is outside foxhound's 50-97; it would be clamped" -f $TextureRoomPercent) -ForegroundColor Yellow
+        }
+        if (Set-Switch 'TEXTURE_ROOM_PERCENT' "$TextureRoomPercent") {
+            Write-Host ("                 textures are let go from {0} percent of the card budget ({1})" -f $TextureRoomPercent, (Switch-Label 'TEXTURE_ROOM_PERCENT')) -ForegroundColor Yellow
+            if ($cardMB -gt 0) {
+                # foxhound's own default line, so the screen can say whether
+                # this is raising it or lowering it.
+                $sub  = [Math]::Max(768, [int]($cardMB / 20))
+                $def  = [Math]::Max($cardMB - $sub, [int]($cardMB / 100 * 90))
+                $defP = [Math]::Round(100.0 * $def / $cardMB, 1)
+                $dir  = if ($TextureRoomPercent -gt $defP) { 'later' } elseif ($TextureRoomPercent -lt $defP) { 'EARLIER' } else { 'at the same point' }
+                Write-Host ("                   unset it would be {0} percent of this {1} MB card, so this starts eviction {2}" -f $defP, $cardMB, $dir) -ForegroundColor DarkYellow
+            }
+        } else {
+            Write-Host ("                 -TextureRoomPercent: {0}" -f (Switch-Label 'TEXTURE_ROOM_PERCENT')) -ForegroundColor DarkYellow
+        }
     }
     # larp's own two answers to the cost this profile measured on foxhound,
     # both quoted from its options.ini rather than guessed.
