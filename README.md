@@ -301,6 +301,60 @@ behind.
 Checked by reading both sources, not by assuming.
 </details>
 
+## The forks: one engine under many names
+
+Almost every build in this scene is the same engine renamed. The rename goes
+all the way through — crates, binary, settings file, environment switches —
+and it goes the same way every time, which is what makes one profile able to
+drive all of them.
+
+Checked against the builds [portwatch-vi.xyz](https://portwatch-vi.xyz)
+ranks, on 2026-12-08:
+
+| Build | Layer | Crates | Switches |
+|---|---|---|---|
+| ScarlettPort | `scarlett.exe` | `scarlett-core`, `scarlett-pe`, … | `SCARLETT_*` |
+| foxhound, VIctory, `VIctory-xmem`, `ReVIctory`, `victory-bogdy` | `victory.exe` | `victory-*` | `VICTORY_*` |
+| `larp-amd`, `MiniXS`, `ReVictory-RDNA3`, CNF | `larp.exe` | `larp-*` | `LARP_*` |
+| `longroad` | `longroad.exe` | `longroad-*` | `LONGROAD_*` |
+
+Two of them drop a marker file at the engine's root that names the family
+outright: `.larp-root`, `.victory-root`. `victory-bogdy` keeps the whole
+engine one level down, in `runtime\`.
+
+### A fork this profile has never heard of
+
+Rather than chase each new fork into a table, the script reads the name a
+fork gave itself and builds everything from it. It looks for, in this order:
+
+1. a `.<name>-root` marker file,
+2. an `apps\<name>` folder — the workspace member that builds the layer,
+3. a `<name>.example.toml` beside it,
+
+then for the binary at `bin\<name>.exe`, `targetelease\<name>.exe` or
+`<name>.exe`, in the folder you gave and in `runtime\` below it. The switch
+prefix is that same name, uppercased.
+
+A runtime found this way is **never marked tuned**: no switch list has been
+taken from it, so the translation says so and prints what it sent rather than
+claiming a match. Tested here against three fixtures — a marker plus
+`bin\larp.exe`, an engine under `runtime\` with `appsictory`, and a bare
+`longroad.example.toml` beside `longroad.exe` — and against a folder with
+none of those, which it correctly refuses.
+
+### What the leaderboard says, and what it does not
+
+PortWatch scores builds from players' own reports, all at 1440p upscaled to
+4K with no frame generation. On 2026-12-08 the two ahead of the rest were
+larp forks: CNF at 89.4 % and 27.2 fps, `iceboerg00/larp-amd` at 88.5 % and
+28.8 fps with **12 GB of video memory and 12 GB of RAM**. That memory figure
+is the interesting one here, against the 24 GB of host-side memory
+[MEASUREMENTS.md](MEASUREMENTS.md) cannot account for.
+
+foxhound is not on that leaderboard at all, in either the ranked list or the
+removed one. **Nothing here has been run on a larp build**, so none of those
+numbers is a measurement of this profile.
+
 ## foxhound and VIctory
 
 [foxhound](https://github.com/readmet3xt-lab/foxhound) is the same engine as

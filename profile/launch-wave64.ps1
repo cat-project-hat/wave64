@@ -357,7 +357,9 @@ $Runtimes = @(
     [pscustomobject]@{ Name = 'VIctory / foxhound'; Tuned = $true; Form = 'exe'
                        Prefix = 'VICTORY'
                        Paths = @('target\release\victory.exe',
+                                 'runtime\target\release\victory.exe',
                                  'third_party\victory\target\release\victory.exe',
+                                 'bin\victory.exe',
                                  'victory.exe') }
     # larp is the same engine again, renamed a third time. Its workspace lists
     # larp-core, larp-pe, larp-loader, larp-hle, larp-gpu, larp-shader and
@@ -378,7 +380,16 @@ $Runtimes = @(
                        Prefix = 'LARP'
                        Paths = @('bin\larp.exe',
                                  'target\release\larp.exe',
+                                 'runtime\target\release\larp.exe',
                                  'larp.exe') }
+    # longroad is the same engine under a fourth name: longroad-core,
+    # longroad-pe, longroad-loader, longroad-hle, longroad-gpu,
+    # longroad-shader, longroad-formats, longroad-pipeline.
+    [pscustomobject]@{ Name = 'longroad'; Tuned = $false; Form = 'exe'
+                       Prefix = 'LONGROAD'
+                       Paths = @('bin\longroad.exe',
+                                 'target\release\longroad.exe',
+                                 'longroad.exe') }
     [pscustomobject]@{ Name = 'XCL';          Tuned = $false; Form = 'dir'
                        Paths = @('target\release\xcl.exe', 'xcl.exe') }
     [pscustomobject]@{ Name = 'Five Star Recomp'; Tuned = $false; Form = 'dir'
@@ -402,7 +413,7 @@ function Find-Runtime([string]$dir) {
     foreach ($r in $Runtimes) {
         foreach ($rel in $r.Paths) {
             $exe = Join-Path $dir $rel
-            if (Test-Path $exe) {
+            if (Test-Path -LiteralPath $exe) {
                 return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir
                                           Tuned = $r.Tuned; Form = $r.Form
                                           Prefix = $r.Prefix }
@@ -412,8 +423,62 @@ function Find-Runtime([string]$dir) {
     return $null
 }
 
+# A fork this table has never heard of.
+#
+# Every fork of this engine renames itself all the way through, and does it
+# the same way each time. Checked on the builds the community leaderboard
+# ranks (2026-12-08): iceboerg00/larp-amd and Androtim/MiniXS and
+# VGLALALA/ReVictory-RDNA3 carry apps\larp and crates named larp-*;
+# lobomfz/VIctory-xmem and ReTerryDavis/ReVIctory carry appsictory;
+# Lesloo/longroad carries apps\longroad and longroad-core, longroad-pe,
+# longroad-loader, longroad-hle, longroad-gpu, longroad-shader,
+# longroad-formats, longroad-pipeline. Two of them drop a marker file at the
+# engine's root that names the family outright: .larp-root and .victory-root.
+# ByBogdy/victory-bogdy keeps the whole engine one level down, in runtime\.
+#
+# So rather than chase each new fork into this table, read the name the fork
+# gave itself and build the paths from it. The switches follow the same rule,
+# which is where the prefix comes from. A fork found this way is never marked
+# tuned: no switch list has been taken from it, so the translation warns and
+# says what it sent.
+function Find-ForkRuntime([string]$dir) {
+    if (-not $dir -or -not (Test-Path $dir)) { return $null }
+    foreach ($root in @($dir, (Join-Path $dir 'runtime'))) {
+        if (-not (Test-Path $root)) { continue }
+        $names = New-Object System.Collections.Generic.List[string]
+        # .larp-root, .victory-root, .<whatever>-root
+        Get-ChildItem -LiteralPath $root -Filter '.*-root' -Force -File -ErrorAction SilentlyContinue |
+            ForEach-Object { $names.Add($_.Name.Substring(1, $_.Name.Length - 6)) }
+        # apps\<name>, the workspace member that builds the layer
+        $apps = Join-Path $root 'apps'
+        if (Test-Path $apps) {
+            Get-ChildItem -LiteralPath $apps -Directory -ErrorAction SilentlyContinue |
+                ForEach-Object { $names.Add($_.Name) }
+        }
+        # <name>.example.toml, the settings file beside the layer
+        Get-ChildItem -LiteralPath $root -Filter '*.example.toml' -File -ErrorAction SilentlyContinue |
+            ForEach-Object { $names.Add(($_.Name -replace '\.example\.toml$', '')) }
+
+        foreach ($n in ($names | Select-Object -Unique)) {
+            if ($n -notmatch '^[A-Za-z][A-Za-z0-9_-]{1,23}$') { continue }
+            foreach ($rel in @("bin\$n.exe", "target\release\$n.exe", "$n.exe")) {
+                $exe = Join-Path $root $rel
+                if (Test-Path -LiteralPath $exe) {
+                    return [pscustomobject]@{
+                        Name   = "$n (a fork this profile has not seen)"
+                        Exe    = $exe; Dir = $dir; Tuned = $false; Form = 'exe'
+                        Prefix = ($n -replace '-', '_').ToUpperInvariant() }
+                }
+            }
+        }
+    }
+    return $null
+}
+
 $rt = Find-Runtime $ScarlettDir
 if (-not $rt) { $rt = Find-Runtime $env:SCARLETT_DIR }
+if (-not $rt) { $rt = Find-ForkRuntime $ScarlettDir }
+if (-not $rt) { $rt = Find-ForkRuntime $env:SCARLETT_DIR }
 if (-not $rt) {
     $up = Split-Path $Here -Parent
     $gp = Split-Path $up -Parent
