@@ -359,6 +359,26 @@ $Runtimes = @(
                        Paths = @('target\release\victory.exe',
                                  'third_party\victory\target\release\victory.exe',
                                  'victory.exe') }
+    # larp is the same engine again, renamed a third time. Its workspace lists
+    # larp-core, larp-pe, larp-loader, larp-hle, larp-gpu, larp-shader and
+    # larp-formats -- the crate set of scarlett-* and victory-*, name for
+    # name. Its binary is bin\larp.exe and it ships its own launcher.cmd.
+    #
+    # Why it is here: on portwatch-vi.xyz's community leaderboard (checked
+    # 2026-12-08) the two builds ahead of everything else are larp forks, and
+    # iceboerg00/larp-amd is the AMD one -- 88.5 %, 28.8 fps, and 12 GB of
+    # video memory with 12 GB of RAM, against the 24 GB of host-side memory
+    # MEASUREMENTS.md cannot account for here.
+    #
+    # The prefix is a deduction, not a reading: every fork of this engine
+    # names its switches after itself, so LARP_ follows, but no switch list
+    # has been taken from a larp build. Without one the translation warns and
+    # sends everything, which is why this runtime is marked untuned.
+    [pscustomobject]@{ Name = 'larp'; Tuned = $false; Form = 'exe'
+                       Prefix = 'LARP'
+                       Paths = @('bin\larp.exe',
+                                 'target\release\larp.exe',
+                                 'larp.exe') }
     [pscustomobject]@{ Name = 'XCL';          Tuned = $false; Form = 'dir'
                        Paths = @('target\release\xcl.exe', 'xcl.exe') }
     [pscustomobject]@{ Name = 'Five Star Recomp'; Tuned = $false; Form = 'dir'
