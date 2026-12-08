@@ -309,6 +309,16 @@ VIctory: its layer is `victory.exe`, its settings file is
 the same upstream, which is why most switch names are identical once the prefix
 is off.
 
+> **Checked 2026-12-08: foxhound's releases and tags are gone.** The repository
+> is alive and its code is unchanged since 2026-12-03 (last push 2026-12-04),
+> but it now carries **0 releases and 0 tags**, and the v0.8.3.5 download that
+> existed on 2026-12-04 answers **404**. Marvisak/VIctory, the upstream, answers
+> *"Repository access blocked"*. Nothing here can get you a copy of either;
+> if you already have one, keep it. This profile is written against
+> foxhound 0.8.3 / 0.8.3.5 and the switch list in
+> [`profile/foxhound-switches.txt`](profile/foxhound-switches.txt) was taken
+> from that build.
+
 This profile drives it. It finds `victory.exe`, works out every setting as it
 always did, then sends them as `VICTORY_*` instead of `SCARLETT_*`.
 

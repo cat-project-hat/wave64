@@ -205,6 +205,7 @@ param(
     [int]$GuardRestUs = 0,
     [switch]$GuardRestAb,
     [switch]$AmbientShape,
+    [switch]$WarmAll,
 
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
@@ -1219,12 +1220,31 @@ elseif (-not $SkipShaders -and $stale) {
     if ($code -ne 0) { throw "scarlett shaders failed (exit $code)" }
 
     if (-not $SkipWarm) {
-        Write-Host "Warming the recorded pipelines..." -ForegroundColor Cyan
+        # Measured here on foxhound, which is why this is no longer a bare
+        # `warm`. The record held 83,558 pipelines and the driver's cache had
+        # none of them for the current key, so every one was being compiled
+        # the first time it was drawn, in play. `warm --used` built the 2,079
+        # the title draws first in 183 s, none failed, median 81.9 ms per
+        # pipeline with a p99 of 13.65 s; the next run then loaded 1,167 from
+        # the library instead of compiling them. The whole 83,558 is hours of
+        # CPU on the same figures, and has to be redone after a driver update.
+        #
+        # So the cheap pass is the default and -WarmAll asks for the rest.
+        # Only on foxhound: ScarlettPort's `warm` has not been checked for
+        # `--used` here, and a flag it does not know would fail the step.
+        $warmArgs = @('warm')
+        if ($script:Prefix -eq 'VICTORY' -and -not $WarmAll) {
+            $warmArgs += '--used'
+            Write-Host "Warming the pipelines the title draws first (-WarmAll does all of them)..." -ForegroundColor Cyan
+            Write-Host "  measured here: 2,079 of them in 183 s; the full set is hours" -ForegroundColor DarkGray
+        } else {
+            Write-Host "Warming the recorded pipelines..." -ForegroundColor Cyan
+        }
         $ErrorActionPreference = 'Continue'
-        & $vic warm
+        & $vic @warmArgs
         $code = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
-        if ($code -ne 0) { Write-Warning "scarlett warm failed (exit $code) - not fatal" }
+        if ($code -ne 0) { Write-Warning "warm failed (exit $code) - not fatal" }
     }
     Set-Content -Path $stamp -Value "$(Get-Date -Format s) $fingerprint"
     Write-Host "Shaders done." -ForegroundColor Green
