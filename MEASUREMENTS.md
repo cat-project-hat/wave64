@@ -455,20 +455,36 @@ Still climbing at the end, toward foxhound's ~14 GB rather than away from it.
 evidence of a smaller footprint; PortWatch's 12 GB figure for this build is
 not reproduced or refuted here.
 
-### What this comparison is not
+### Withdrawn: the two runs were not drawing the same thing
 
-- **Not the same session or the same scene.** Draws per frame ran 22 to 51 on
-  the larp run: menus and cutscenes, not the open world.
-- **Not the same preparation.** foxhound ran with a pipeline library warmed by
-  `warm --used`; larp compiled 9,426 pipelines during its own run and only
-  reached `0 being made` near the end. Part of foxhound's low floor may be
-  its own startup, which its 49 samples include.
-- **Not a tuned run.** Of the 71 settings this profile computes, **5 reached
-  larp**. The other 66 are not in its 188 switches. Whatever larp did here,
-  it did almost without this profile.
+The frame-rate table above is kept for the record, but **it does not compare
+the two runtimes.** Draws per frame, over the whole of each run:
 
-That last point is the useful one: larp held 30 fps with a floor of 16.5
-while ignoring nearly everything wave64 had to say.
+| | foxhound | larp-amd |
+|---|---|---|
+| Median | 13 | 5 |
+| p90 | **6,481** | 13 |
+| Maximum | **7,063** | 51 |
+
+foxhound was drawing the world. larp never got past a menu: 502 samples and
+it never once exceeded 51 draws in a frame, with a median of 5. A screen with
+five draws on it does not drop frames, so **larp's 0.4 % under 25 fps is not
+evidence of smoothness**, and foxhound's 34.7 % was measured while it drew
+six thousand.
+
+Host commit tells the same story the other way. Left running, larp reached
+**17.23 GB at 2,561 s**, above foxhound's ~14 GB, and PortWatch's 12 GB
+figure for this build is not reproduced here either.
+
+What is left standing from the larp run:
+
+- it starts, it is detected, and it holds the title's 30 fps cap;
+- of the 71 settings this profile computes, **5 reached it**. The other 66
+  are not among its 188 switches;
+- it compiled 9,426 pipelines during the run and reached `0 being made`.
+
+A real comparison needs both runtimes drawing the same world, and neither of
+these two runs did that.
 
 ## Corrections
 
