@@ -372,10 +372,17 @@ $Runtimes = @(
     # video memory with 12 GB of RAM, against the 24 GB of host-side memory
     # MEASUREMENTS.md cannot account for here.
     #
-    # The prefix is a deduction, not a reading: every fork of this engine
-    # names its switches after itself, so LARP_ follows, but no switch list
-    # has been taken from a larp build. Without one the translation warns and
-    # sends everything, which is why this runtime is marked untuned.
+    # The prefix is read, not deduced: bin\launch.ps1 in the amd-4.6.1
+    # release sets 37 $env:LARP_* variables of its own. larp-switches.txt
+    # holds the 188 names its source spells out, taken with the same command
+    # as the foxhound list, so the translation names what larp does not have
+    # instead of setting it into the void.
+    #
+    # Only 43 of those 188 are also in foxhound's 699. larp is therefore not
+    # a recent rename of the same tree the way foxhound is: it carries its
+    # own switches, several AMD-specific. The settings this profile computes
+    # were measured on ScarlettPort and foxhound, never on larp, which is why
+    # it stays untuned whatever the translation manages to deliver.
     [pscustomobject]@{ Name = 'larp'; Tuned = $false; Form = 'exe'
                        Prefix = 'LARP'
                        Paths = @('bin\larp.exe',
@@ -429,7 +436,7 @@ function Find-Runtime([string]$dir) {
 # the same way each time. Checked on the builds the community leaderboard
 # ranks (2026-12-08): iceboerg00/larp-amd and Androtim/MiniXS and
 # VGLALALA/ReVictory-RDNA3 carry apps\larp and crates named larp-*;
-# lobomfz/VIctory-xmem and ReTerryDavis/ReVIctory carry appsictory;
+# lobomfz/VIctory-xmem and ReTerryDavis/ReVIctory carry apps\victory;
 # Lesloo/longroad carries apps\longroad and longroad-core, longroad-pe,
 # longroad-loader, longroad-hle, longroad-gpu, longroad-shader,
 # longroad-formats, longroad-pipeline. Two of them drop a marker file at the
