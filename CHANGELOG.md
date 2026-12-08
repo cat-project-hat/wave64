@@ -4,6 +4,28 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## 0.3.15 — 2026-12-08
+
+### Added
+
+- **A build whose folder holds nothing but the exe is now driven too.** The
+  three source-tree signals (`.<name>-root`, `apps\<name>`,
+  `<name>.example.toml`) are absent from a release zip, so after they come to
+  nothing the script scans the folder, `bin\`, `target\release\` and `runtime\`
+  below each for a single exe that is not a launcher or a redistributable, and
+  takes the switch prefix from its name. It refuses when two candidates are
+  left rather than guess which is the layer. Verified on a fixture holding
+  `bin\kestrel.exe` and `bin\launcher.exe`: it picked `kestrel` and skipped the
+  launcher.
+- **`-EnvPrefix <NAME>`** forces the switch prefix, for a fork that renamed
+  its exe but kept the old switch names. Prints a yellow line when in force.
+
+### Fixed
+
+- The "no copy found" error named `SCARLETT_GAME_DIR` and
+  `engine\scarlett.toml` whatever runtime was in use. It now names the
+  runtime's own prefix.
+
 ## 0.3.14 — 2026-12-04
 
 ### Added

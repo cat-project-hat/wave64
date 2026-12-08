@@ -211,6 +211,12 @@ param(
     [int]$StreamBudgetMb = 0,
     [switch]$PipelineHoldDrawn,
 
+    # The engine names its switches after its own layer: scarlett.exe reads
+    # SCARLETT_*, victory.exe VICTORY_*, larp.exe LARP_*, longroad.exe
+    # LONGROAD_*. A fork that renamed the exe but kept the old switch names
+    # would be read wrong, so this forces the prefix: -EnvPrefix VICTORY.
+    [string]$EnvPrefix = '',
+
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
     # none. The candidate fix for the host-side memory MEASUREMENTS.md cannot
@@ -484,10 +490,44 @@ function Find-ForkRuntime([string]$dir) {
     return $null
 }
 
+# Last resort: a release zip, where nothing but the exe was shipped - no apps
+# folder, no marker file, no example.toml. Of the 63 builds PortWatch ranks,
+# most are forks of this one engine under a new repo name, and a fork keeps
+# the layer's own exe name (victory.exe, larp.exe, longroad.exe), so the exe
+# we find also gives the switch prefix. Only acted on when the folder holds
+# exactly one candidate: two exes and we cannot tell which is the layer.
+function Find-LooseRuntime([string]$dir) {
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return $null }
+    $skip = @('launch', 'launcher', 'setup', 'install', 'installer', 'unins000',
+              'crashpad_handler', 'vc_redist', 'dxsetup', 'python', 'cargo', 'rustc')
+    foreach ($root in @($dir, (Join-Path $dir 'runtime'))) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        $found = New-Object System.Collections.Generic.List[object]
+        foreach ($rel in @('', 'bin', ('target' + [char]92 + 'release'))) {
+            $d = if ($rel) { Join-Path $root $rel } else { $root }
+            if (-not (Test-Path -LiteralPath $d)) { continue }
+            Get-ChildItem -LiteralPath $d -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+                Where-Object { $skip -notcontains $_.BaseName.ToLowerInvariant() } |
+                Where-Object { $_.BaseName -match '^[A-Za-z][A-Za-z0-9_-]{1,23}$' } |
+                ForEach-Object { $found.Add($_) }
+            if ($found.Count -gt 0) { break }
+        }
+        if ($found.Count -ne 1) { continue }
+        $f = $found[0]
+        return [pscustomobject]@{
+            Name   = ('{0} (found by name alone - no marker file, no apps folder)' -f $f.BaseName)
+            Exe    = $f.FullName; Dir = $dir; Tuned = $false; Form = 'exe'
+            Prefix = ($f.BaseName -replace '-', '_').ToUpperInvariant() }
+    }
+    return $null
+}
+
 $rt = Find-Runtime $ScarlettDir
 if (-not $rt) { $rt = Find-Runtime $env:SCARLETT_DIR }
 if (-not $rt) { $rt = Find-ForkRuntime $ScarlettDir }
 if (-not $rt) { $rt = Find-ForkRuntime $env:SCARLETT_DIR }
+if (-not $rt) { $rt = Find-LooseRuntime $ScarlettDir }
+if (-not $rt) { $rt = Find-LooseRuntime $env:SCARLETT_DIR }
 if (-not $rt) {
     $up = Split-Path $Here -Parent
     $gp = Split-Path $up -Parent
@@ -518,7 +558,9 @@ $vic  = $rt.Exe
 # switches on screen. Naming SCARLETT_TEXTURE_SOFT_MB while running foxhound,
 # which has no such switch and will not be given it, is the kind of screen that
 # makes a reader trust a number that was never applied.
-$script:Prefix = if ($rt.Prefix) { $rt.Prefix } else { 'SCARLETT' }
+$script:Prefix = if ($EnvPrefix) { ($EnvPrefix -replace '-', '_').ToUpperInvariant().TrimEnd('_') }
+                 elseif ($rt.Prefix) { $rt.Prefix } else { 'SCARLETT' }
+if ($EnvPrefix) { Write-Host ("Switch prefix    {0}_* (forced with -EnvPrefix)" -f $script:Prefix) -ForegroundColor Yellow }
 $script:Known  = @{}
 if ($script:Prefix -ne 'SCARLETT') {
     $manifest = Join-Path $Here ("{0}-switches.txt" -f $script:Prefix.ToLower())
@@ -580,7 +622,7 @@ if (-not $Game) {
             Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $Game) {
-    throw "No copy found. Pass -GameDir <folder holding $TitleExe>, set SCARLETT_GAME_DIR, or put game_dir in the runtime's engine\scarlett.toml."
+    throw ("No copy found. Pass -GameDir <folder holding {0}>, set {1}_GAME_DIR, or put game_dir in the runtime's settings file." -f $TitleExe, $script:Prefix)
 }
 if (-not (Test-Path (Join-Path $Game $TitleExe))) { throw "$TitleExe not found in $Game" }
 

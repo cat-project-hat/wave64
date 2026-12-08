@@ -342,6 +342,51 @@ claiming a match. Tested here against three fixtures — a marker plus
 `longroad.example.toml` beside `longroad.exe` — and against a folder with
 none of those, which it correctly refuses.
 
+### A release zip, where the exe is all there is
+
+The three names above are source-tree names. Someone who downloads a build's
+release zip gets none of them: no marker file, no `apps\`, no
+`*.example.toml` — just an exe, usually under `bin\`. So after those three
+come to nothing, the script scans the folder itself, then `bin\`, then
+`target\release\`, and in `runtime\` below each, for an exe whose name is not
+a launcher or a redistributable (`launch`, `launcher`, `setup`, `install`,
+`installer`, `unins000`, `crashpad_handler`, `vc_redist`, `dxsetup`,
+`python`, `cargo`, `rustc` are skipped).
+
+It acts only when **exactly one** candidate is left. Two exes and it stops:
+there is no way to tell from a file name which one is the layer, and sending
+53 environment variables to the wrong process is worse than refusing.
+
+That exe's own name becomes the switch prefix, because in every fork read so
+far the layer's name and its switch prefix are the same word — `scarlett.exe`
+with `SCARLETT_*`, `victory.exe` with `VICTORY_*`, `larp.exe` with `LARP_*`,
+`longroad.exe` with `LONGROAD_*`. That is a convention, not a guarantee: a
+fork that renamed its exe and kept the old switch names would be read wrong.
+`-EnvPrefix VICTORY` forces the prefix when that happens, and the run says so
+in a yellow line rather than silently.
+
+### How far that reaches
+
+PortWatch's lab page linked **63 GitHub repositories** on 2026-12-08. Four
+exe names cover the ones whose source has been read here; the rest are repo
+renames of the same four layers, and the detection above does not need to
+know their names at all. What it does **not** cover, and cannot:
+
+- **TuxBox** builds DLLs, not a launcher — there is no process to hand
+  switches to.
+- **`gamescope`** (ValveSoftware) is a Wayland compositor, linked as a
+  dependency of the Linux builds. Nothing in this profile applies to it.
+- **VKtory**, **`LINUX-NVIDIA-VI`** and the other Linux builds: the profile
+  sets a Windows page file, a Windows working set and Windows large pages.
+  The switch translation would still work; none of the tuning around it
+  would.
+- **Gimmzy** ships only through a Discord server. Nothing to point the
+  script at from here.
+- Anything whose folder holds two plausible exes, by the rule above.
+
+Point the script at any of the others with `-ScarlettDir <folder>`. It is
+still marked untuned, and still prints what it sent.
+
 ### Tuning larp: what can be carried over, and what cannot
 
 A first larp run through this profile delivered **5 of the 71 settings it
@@ -359,6 +404,7 @@ What **is** wired is the one thing larp documents and the others do not:
 |---|---|
 | `-PipelineHoldDrawn` | larp's `pipeline_hold`, in its own words: *"What the first screen waits for: all (every shader the game made before) or **drawn** (only those drawn in earlier sessions: faster to the menu, the rest is built while you play)."* That is the same trade `warm --used` turned out to be worth on foxhound — 2,079 pipelines in 183 s against hours for all 83,558. larp defaults to `all`; this does not change its default, it only lets you ask for the other. Untested here |
 | `-StreamBudgetMb <n>` | larp takes the streaming budget on its command line, `--stream-budget`, and its own `options.ini` names the console's figures while doing so: *"a number lower than the game's own (**6236 as a Series X**, 3977 as a Series S)"*. That is the only place in any of these projects where the console's streaming budget is written down. The script says which side of those two figures your number falls on, and refuses to pretend on a runtime that has no such argument. **Untested here at any value** — larp's own warning is the flicker this repository set out to avoid: *"The game drops texture detail to fit; too low and textures load and drop in turn."* |
+| `-EnvPrefix <NAME>` | Forces the switch prefix instead of taking it from the layer's exe name. Every fork read so far names its switches after its own exe — `victory.exe` with `VICTORY_*`, `larp.exe` with `LARP_*` — so this is only needed by a fork that renamed the exe and kept the old switch names. The run prints a yellow line when it is in force, so a wrong guess is visible rather than silent. Verified on a fixture: `-EnvPrefix victory` on a folder holding `bin\kestrel.exe` sent `VICTORY_*` |
 
 Read from larp's own `bin\launch.ps1`, which also fixes its command line:
 `larp.exe run "<title>" --execute [--console series-s] [--stream-budget N] --
