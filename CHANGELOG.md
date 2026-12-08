@@ -29,6 +29,27 @@ measured on the single machine described in the README; figures marked
 
 ### Explained
 
+- **`-GuardRestAb` never worked, and now the reason is on record.** Its value
+  is `<a>:<b>` in microseconds, split on `:` by `victory-gpu/src/watch.rs`;
+  anything failing that parse is silently ignored. The two values sent here
+  before, `1` and `ab`, both failed it, so both A/B runs were never going to
+  log anything. The parameter is now `-GuardRestAb <a>:<b>`, validated before
+  it is sent and refused in red otherwise. Verified: `-GuardRestAb 500:3000`
+  prints `guard rest 500 us and 3000 us by turns every 20 s`.
+- **500:3000 is the pair worth running.** foxhound defaults to 3,000 us but
+  shipped 500 in 0.8.3 on one PC's measurement -- *"frame median 1.0 ms less
+  (31 of 41 neighbouring 20 s windows)"* and ~10 MB a frame fewer block
+  copies -- then reverted *"until it is measured on more"*. Fewer copies is
+  less work for the same frame, which is this profile's whole point.
+- A comment in the script called page guards *"the largest single cost"* at
+  38.9 ms a frame. That is a ScarlettPort figure; on foxhound the same thing
+  is 0.5 ms median over 105 samples. MEASUREMENTS.md was corrected earlier,
+  the script's own comment was not. It is now.
+- `VICTORY_CARD_AWAKE` is **off by default and stays off**: it runs 64 threads
+  counting on a compute queue so the driver never lowers the card's clocks.
+  Upstream records that with frame generation on it made the game hold
+  14.0 fps for whole sessions, because Reflex counts that job as GPU work.
+
 - The harm measured earlier from `-CardBudgetMb 8192` (*"no room, new
   textures wait"*) now has a cause: below the eviction line less 2 percent of
   the budget nothing is let go for ten minutes, and shrinking the budget moves

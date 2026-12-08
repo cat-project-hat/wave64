@@ -191,21 +191,36 @@ param(
 
     # How long a block the title has just opened by a write is left open, in
     # microseconds. The engine does this already, at 3,000, and the profile did
-    # not touch it. Raising it is the untested lever on the largest cost here.
+    # not touch it.
     #
     # The engine's own figures: 220 of a frame's 586 faults came within 3 ms of
     # a refresh taking the block and making it read-only, while the title was
     # still writing it, and the next refresh asks again within a millisecond --
-    # read-only, written, opened, up to a dozen times a frame. Measured here,
-    # page guards are 38.9 ms a frame (21.8 waiting, 17.1 changing
-    # protections), the largest single cost, and -GuardHot 50 did nothing
-    # because it left only 5% of blocks open. This one is already engaging.
+    # read-only, written, opened, up to a dozen times a frame. -GuardHot 50 did
+    # nothing here because it left only 5% of blocks open. (An earlier note in
+    # this file put page guards at 38.9 ms a frame and called them the largest
+    # single cost: that is a ScarlettPort figure. On foxhound, asking the write
+    # watch and the guards is 0.5 ms median over 105 samples.)
     #
     # The cost is the same trade as -GuardHot: a resting block counts as
     # written at every asking, so it is copied at each refresh that takes it.
-    # Nothing is missed either way. UNTESTED.
+    # Nothing is missed either way.
+    #
+    # foxhound's default is 3,000 us. It shipped 500 in 0.8.3, measured on one
+    # PC -- "frame median 1.0 ms less (31 of 41 neighbouring 20 s windows;
+    # RTX 4070, Ryzen 5 5600X, Series S)" and ~10 MB a frame fewer copies --
+    # then went back to 3,000 "until it is measured on more". So 500 is a
+    # measured improvement looking for a second machine, which is what
+    # -GuardRestAb is for.
     [int]$GuardRestUs = 0,
-    [switch]$GuardRestAb,
+
+    # VICTORY_GUARD_REST_AB=<a>:<b>, microseconds, a and b by turns every 20
+    # seconds, each switch written to the log. Earlier runs here sent '1' and
+    # then 'ab'; both fail the engine's split on ':' and wrote nothing, which
+    # is why two A/B attempts came back empty. The format is from the source
+    # (victory-gpu/src/watch.rs), not guessed. 500:3000 compares upstream's
+    # measured value against its current default in one run.
+    [string]$GuardRestAb = '',
     [switch]$AmbientShape,
 
     # Flicker. foxhound names this one itself: a title that moves a texture
@@ -1665,12 +1680,16 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
         }
     }
     if ($GuardRestAb) {
-        # '1' wrote nothing over a run with the world loaded. Its two
-        # siblings in the engine's strings, VICTORY_GUARD_FIRST and
-        # VICTORY_ASK_PRIORITY, both read "=ab", so that is what is sent now.
-        [void](Set-Switch 'GUARD_REST_AB' 'ab')
-        Write-Host "                 guard rest A/B by turns (VICTORY_GUARD_REST_AB)" -ForegroundColor Yellow
-        Write-Host "                   one run alternates; read the guard lines in the err log" -ForegroundColor DarkYellow
+        if ($GuardRestAb -notmatch '^\s*[0-9]+\s*:\s*[0-9]+\s*$') {
+            Write-Host ("                 -GuardRestAb '{0}' is not <a>:<b> microseconds; the engine would ignore it" -f $GuardRestAb) -ForegroundColor Red
+            Write-Host "                   e.g. -GuardRestAb 500:3000" -ForegroundColor Red
+        } elseif (Set-Switch 'GUARD_REST_AB' ($GuardRestAb -replace '\s', '')) {
+            $pair = ($GuardRestAb -replace '\s', '').Split(':')
+            Write-Host ("                 guard rest {0} us and {1} us by turns every 20 s ({2})" -f $pair[0], $pair[1], (Switch-Label 'GUARD_REST_AB')) -ForegroundColor Yellow
+            Write-Host "                   each switch is written to the err log: grep 'guard-rest switch'" -ForegroundColor DarkYellow
+        } else {
+            Write-Host ("                 -GuardRestAb: {0}" -f (Switch-Label 'GUARD_REST_AB')) -ForegroundColor DarkYellow
+        }
     }
 
     # -- The BCPack table file ---------------------------------------------
