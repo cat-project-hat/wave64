@@ -423,6 +423,53 @@ Two things follow, and both correct earlier statements here:
 The 38.9-44.1 ms a frame recorded under *Page guards, the largest single
 cost* above is a **ScarlettPort** figure and does not carry over to foxhound.
 
+## larp-amd against foxhound, on this machine
+
+First run of a third runtime through this profile: `iceboerg00/larp-amd`
+amd-4.6.1, unpacked from its 121 MB release, driven by `launch-wave64.ps1`
+with `-SkipShaders -SkipWarm`. Both runs on the RX 6900 XT described below,
+both at the title's own output with no upscaler and no title profile.
+
+| | foxhound | larp-amd |
+|---|---|---|
+| Frame-rate samples | 49 | 260 |
+| Median | 30.0 fps | 30.0 fps |
+| p90 | 30.2 | 30.0 |
+| Maximum | 32.3 | 30.3 |
+| Minimum | 0.8 | 16.5 |
+| **Under 25 fps** | **17 samples, 34.7 %** | **1 sample, 0.4 %** |
+| **Under 15 fps** | **13 samples, 26.5 %** | **0** |
+
+Both sit on the title's own 30 fps cap. The difference is the floor: foxhound
+spent a third of its samples under 25 fps and a quarter under 15, larp one
+sample out of 260 and none under 15.
+
+Host commit, sampled every 60 s once larp had finished compiling:
+
+```
+ 714s 11.09 GB    894s 11.68 GB   1074s 12.58 GB   1254s 12.95 GB
+```
+
+Still climbing at the end, toward foxhound's ~14 GB rather than away from it.
+**An earlier reading of 9.25 GB at 191 s was simply early** and is not
+evidence of a smaller footprint; PortWatch's 12 GB figure for this build is
+not reproduced or refuted here.
+
+### What this comparison is not
+
+- **Not the same session or the same scene.** Draws per frame ran 22 to 51 on
+  the larp run: menus and cutscenes, not the open world.
+- **Not the same preparation.** foxhound ran with a pipeline library warmed by
+  `warm --used`; larp compiled 9,426 pipelines during its own run and only
+  reached `0 being made` near the end. Part of foxhound's low floor may be
+  its own startup, which its 49 samples include.
+- **Not a tuned run.** Of the 71 settings this profile computes, **5 reached
+  larp**. The other 66 are not in its 188 switches. Whatever larp did here,
+  it did almost without this profile.
+
+That last point is the useful one: larp held 30 fps with a floor of 16.5
+while ignoring nearly everything wave64 had to say.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
