@@ -391,6 +391,38 @@ The `pipelines` table generated from that same record (50,328,705 bytes) read
 back as `83558 listed, 83558 in the record already, 0 added`. It gained
 nothing, as it must: it was written from the record it was then compared to.
 
+## Refreshing the title's buffers on foxhound
+
+The engine reports, per frame, what the write watch and the guards cost it.
+244 samples from the world-loaded run, each line reading `by the write watch
+or the guards <n> refreshes, <x> MB looked at, <y> MB copied, <z> ms`:
+
+| | ms | MB looked at | MB copied | refreshes |
+|---|---|---|---|---|
+| Minimum | 0.02 | 151.4 | 0.0 | 1 |
+| **Median** | **0.94** | 165.3 | 4.3 | 1 |
+| p90 | 33.93 | 3,045.0 | 36.9 | 720 |
+| Maximum | 575.73 | 800.9 | 461.3 | 969 |
+
+**These totals are sums over threads, not wall time in a frame.** foxhound
+changed its own wording on 2026-12-03 to say so of the pipeline waits
+(*"say the per-frame total is a sum over threads"*), and the arithmetic
+agrees: a frame reported at 33.3 ms cannot contain 37 ms of anything
+sequential.
+
+Two things follow, and both correct earlier statements here:
+
+- **The refresh is not a steady cost.** Half of the frames spend under 1 ms on
+  it. It spikes: the p90 is 33.93 ms over all threads, and the worst sample
+  looked at 800 MB and copied 461 MB across 969 refreshes.
+- **Putting the guards down is not the expense.** `asking the write watch and
+  the guards` measured 0.5 ms median over 105 samples, 8.9 ms at worst. The
+  engine's own words for where the time goes are *"the rest is reading,
+  hashing and detiling"*.
+
+The 38.9-44.1 ms a frame recorded under *Page guards, the largest single
+cost* above is a **ScarlettPort** figure and does not carry over to foxhound.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
