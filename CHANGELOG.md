@@ -29,6 +29,26 @@ measured on the single machine described in the README; figures marked
 
 ### Explained
 
+- **Corrected: the world not loading is not only about nobody playing.**
+  Tried the keyboard instead of assuming. Input does reach the title once two
+  things are right: the render window is `sgaWindowClass`, **not** the
+  process's `MainWindowHandle` (which is the `NeptuneOverlay` window), and the
+  event needs a real scan code, because the engine's layout is `Scancode` and
+  it reads `GetAsyncKeyState` only while focused. With both right, Enter (the
+  gamepad A in `FALLBACK_BUTTONS`) moved the readout from a steady 30 fps to
+  18/16/14 and back.
+- **A ceiling found instead:** *"shader does not translate; its pipelines'
+  draws are dropped stage=compute ... GFX10 code at 0x0: compute LDS and wave
+  exchange exceed D3D12's 32 KiB limit is not supported"*. D3D12 caps compute
+  shared memory at 32 KiB a group; the console's GFX10 allows more. That
+  shader cannot be expressed in D3D12 at all, so no switch and no faster PC
+  changes it.
+- The run then ended with `host GPU device removed ... (0x887A0007)`, five
+  minutes after that warning. **Nothing here shows one caused the other** and
+  both are recorded as what the run produced.
+- `profile/press-a.ps1` is the tool: lists the process's windows with `-List`,
+  focuses one by handle, and sends a key with its real scan code.
+
 - **`-SkipIntro` and `-TitleArgs` send arguments to the title itself**, after
   a bare `--`. Same mechanism every layer in this family uses
   (`#[arg(last = true)] title_args`). `-SkipIntro` sends `-skipToIIS`, what

@@ -596,6 +596,66 @@ menu, and the costs that matter — page guards, texture eviction, pipeline
 stalls — are all zero or near zero at a menu. This figure sets a floor, and
 the floor turns out to be cheap.
 
+### What actually stops the world loading here, and it is not the controls
+
+The section below was written before the keyboard was tried. Trying it changed
+the answer, so this comes first.
+
+**Input does reach the title.** Two things had to be right, and the first
+attempt had both wrong:
+
+- The process's `MainWindowHandle` is the **overlay** (`NeptuneOverlay`), not
+  the window that takes input. Enumerating the process's top-level windows
+  found the render window: class `sgaWindowClass`, title
+  `AnyXboxX | 30 fps 33.3 ms/frame 11 draws/frame` -- a live readout, which is
+  also the cheapest way to watch a run.
+- The engine's log says `keyboard mapping of the stand-in pad layout=Scancode`
+  and it reads the keyboard with `GetAsyncKeyState` *"while our process has
+  focus"*. A `keybd_event` with `scan = 0` sends nothing it can match.
+  `MapVirtualKeyW` gives Enter's scan code, `0x1c`.
+
+With the right window focused (`foreground 0x1f045a belongs to pid 6636 (ours
+is 6636)`) and the right scan code, Enter -- which the engine maps to the
+gamepad's A button (`FALLBACK_BUTTONS`, `(0x0D, A)`) -- **did** change the
+run: the readout went from a steady 30 fps to 18, 16, 14 and back over the
+next minute. Something was working. `profile/press-a.ps1` is that tool.
+
+**It still never reached the world, and the run ended with the GPU removed.**
+Draws per frame stayed at 10-13 throughout. Two lines from
+`run-20261208-173411`, quoted whole:
+
+```
+WARN victory_gpu::pipeline: shader does not translate; its pipelines' draws
+are dropped stage="compute" hash=6b82bc7d22016cb5
+error=converter shader.dxil v1: GFX10 code at 0x0: compute LDS and wave
+exchange exceed D3D12's 32 KiB limit is not supported
+```
+
+```
+ERROR victory_gpu::host: host GPU device removed after 6 submissions sent
+ahead (effective relay mode 2) of 47 lists; no breadcrumbs ... (0x887A0007)
+```
+
+The first is at 16:34:18, the second at 16:39:31. **Five minutes apart, and
+nothing here shows one caused the other** -- the first says draws are dropped,
+not that anything crashes. Both are recorded because both are what the run
+produced.
+
+The first one matters on its own, and it is a ceiling rather than a bug: one
+of the title's compute shaders wants more than 32 KiB of LDS plus wave
+exchange. D3D12 caps compute shared memory at 32 KiB per group, while the
+console's GFX10 hardware allows more, so that shader cannot be expressed in
+D3D12 at all. foxhound's answer is to drop its pipelines' draws, which is the
+only answer available. No switch changes it and no PC is fast enough to avoid
+it.
+
+So the honest statement of the blocker, after testing rather than assuming:
+input works, one compute shader cannot be translated at all, and the run
+ended with the device removed. Whether a human at the controls would get
+past this is **not** established either way -- what is established is that
+the earlier claim ("blocked only because nobody is playing") was too
+confident.
+
 ### Why the remaining measurements need somebody at the controls
 
 This was tested rather than asserted. `-SkipIntro` was added, which passes the
