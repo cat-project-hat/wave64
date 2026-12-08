@@ -547,6 +547,55 @@ with nobody at the controls, so its window sits inside its first minute and
 may still carry startup work. larp's was taken after 43 minutes of running.
 If anything that bias favours larp.
 
+> **Superseded on 2026-12-08.** That caveat was right, and the figure was far
+> too high. Re-measured properly below: foxhound's steady state at a menu is
+> **0.23 cores**, not 3.14. The 3.14 was startup work.
+
+### foxhound at a menu, re-measured in its steady state
+
+The run above was sampled inside its first minute. This one was left running
+and sampled twice, 25 s each, after it had settled; the title was **not**
+suspended (no suspend line in the log) and was producing frames throughout.
+
+Conditions, all read from the same run (`run-20261208-172418`): layer
+`victory.exe` from AnyXboxX's `third_party/victory`, the full wave64 profile
+with `-SkipShaders -AmbientShape`, 53 settings delivered as `VICTORY_*`,
+console profile `series-x`, **30.0 fps at 13 draws/frame** — a menu.
+
+| At a menu, 13 draws/frame | Window 1 | Window 2 |
+|---|---|---|
+| CPU over 25 s | **0.23 cores** | **0.24 cores** |
+| Threads in the process | 141 | 138 |
+| Threads that used any CPU | 27 | 40 |
+| Hottest single thread | 0.054 cores (23.2 %) | 0.059 cores (25.0 %) |
+| Top 8 threads' share | 84.3 % | 74.7 % |
+| Working set | 4,586 MB | 4,580 MB |
+| Private bytes | — | 9,486 MB |
+
+**Every thread that used CPU was in a `Wait` state at both samples** —
+`UserRequest`, `ExecutionDelay` or `Unknown`, never `Running`. Nothing is
+spinning. That matches the source: foxhound's worker pools wait on condvars
+(`Pool` in `victory-gpu/src/land.rs` holds `more` and `idle` as `Condvar`),
+so an idle pool costs nothing. `VICTORY_CARD_AWAKE`, which *would* spin — 64
+threads counting on a compute queue to keep the card's clocks up — is off by
+default and left off.
+
+So the honest comparison at the same state, same machine:
+
+| At a menu | foxhound | larp-amd |
+|---|---|---|
+| CPU | **0.23-0.24 cores** | 5.03 cores |
+| Working set | 4.6 GB | 18.16 GB when stopped |
+
+About **21x less CPU** for the same thing. The larp figure is still from a
+different session and is not re-measured here, so that ratio carries larp's
+measurement error, not foxhound's.
+
+What this does **not** say: nothing here is a world. 13 draws a frame is a
+menu, and the costs that matter — page guards, texture eviction, pipeline
+stalls — are all zero or near zero at a menu. This figure sets a floor, and
+the floor turns out to be cheap.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
@@ -554,6 +603,7 @@ listed rather than deleted.
 
 | Claimed | Actually |
 |---|---|
+| foxhound idles at 3.14 cores at a menu | 0.23-0.24 cores over two 25 s windows in its steady state. The 3.14 was sampled inside its first minute and was startup work; the entry carried that caveat and the caveat was right |
 | `levels.rpf` is never opened | It is opened, and is 28.1% of bytes read. The claim came from the error log's `file opened` lines, which do not cover every handle |
 | A 566 ms queue wait was worker starvation | All requests in one submitted batch share a timestamp, so the last one served shows the whole batch's drain time |
 | `SCARLETT_FRONT_SIFT` should be on | No benefit found; reverted to upstream's default |

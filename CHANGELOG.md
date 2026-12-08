@@ -29,6 +29,19 @@ measured on the single machine described in the README; figures marked
 
 ### Explained
 
+- **foxhound's idle cost was measured, and it is 13x lower than this file
+  said.** 0.23 and 0.24 cores over two 25 s windows in its steady state, at a
+  menu producing 30.0 fps at 13 draws/frame, with 4,580 MB working set. The
+  3.14-core figure was sampled inside the run's first minute and was startup
+  work; the entry carried that caveat, and the caveat was right. Every thread
+  that used CPU was in a `Wait` state at both samples -- nothing spins, which
+  matches the source (foxhound's pools wait on condvars). Against larp-amd at
+  the same state that is about **21x less CPU** and a quarter of the memory.
+- `profile/idle-threads.ps1` is the sampler used, so the figure can be
+  reproduced or disputed: it takes two per-thread CPU snapshots and reports
+  the hottest threads, how concentrated the cost is, and each thread's wait
+  reason.
+
 - **`-GuardRestAb` never worked, and now the reason is on record.** Its value
   is `<a>:<b>` in microseconds, split on `:` by `victory-gpu/src/watch.rs`;
   anything failing that parse is silently ignored. The two values sent here
