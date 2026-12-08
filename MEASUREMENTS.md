@@ -486,6 +486,42 @@ What is left standing from the larp run:
 A real comparison needs both runtimes drawing the same world, and neither of
 these two runs did that.
 
+### What the idle run did measure: larp holds five cores doing nothing
+
+Left on that menu for 43 minutes, with its pipelines finished (`0 being
+made`) and five draws a frame, larp reported almost no work of its own:
+
+```
+30.0 fps, 33.3 ms/frame (1.4 ms preparing: copies 0.0 ms 0.0 MB;
+0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 5 draws/frame
+```
+
+Measured against the process at the same moment:
+
+| | |
+|---|---|
+| CPU over a 20 s window | **5.03 cores, continuously** |
+| CPU averaged over the whole run | 6.9 cores |
+| Host commit at 2,616 s | 17.57 GB, **still climbing** |
+| Commit when stopped | 18.16 GB |
+
+**1.4 ms of accounted work a frame, five cores burning.** The time is going
+somewhere the engine does not report — spinning worker threads is the obvious
+candidate, but that is a guess and is not measured here.
+
+Its frame pacing over the same stretch is the best this repository has
+recorded, which makes the cost harder to dismiss as a broken run:
+
+```
+times between presents over 154 frames: shortest 31.2 ms, median 33.5,
+95th percentile 35.0, 99th 35.3, longest 35.6; change from one to the
+next: median 1.9 ms, 95th percentile 3.4, largest 4.4
+```
+
+For a goal of *costing the user as little as possible*, a menu that holds
+five cores and grows past 18 GB is the single worst number in this file. It
+is one run, on one machine, with 5 of 71 settings delivered.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
