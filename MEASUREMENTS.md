@@ -522,6 +522,31 @@ For a goal of *costing the user as little as possible*, a menu that holds
 five cores and grows past 18 GB is the single worst number in this file. It
 is one run, on one machine, with 5 of 71 settings delivered.
 
+### foxhound at a menu, measured the same way
+
+The one comparison these two runs can honestly support: both at a menu,
+neither drawing a world, CPU taken over a 20 s window on the process itself.
+
+| At a menu | foxhound | larp-amd |
+|---|---|---|
+| **CPU, 20 s window** | **3.14 cores** | **5.03 cores** |
+| Draws a frame (median) | 10 | 5 |
+| Host commit | 13.09 GB at 47 s | 17.57 GB at 2,616 s |
+
+**foxhound idles at about 60 % of larp's CPU** while drawing twice as much.
+Neither is cheap: three cores to hold a menu is still three cores.
+
+The memory column is **not** a fair comparison and is kept only because
+leaving it out would hide what was seen: the two were sampled 43 minutes
+apart. foxhound's commit plateaus near 14 GB in every run here, so 13.09 GB
+at 47 s is close to its settled figure; larp was still climbing at 17.57 GB
+and reached 18.16 GB before it was stopped.
+
+The CPU column has its own limit: foxhound suspends itself after about 54 s
+with nobody at the controls, so its window sits inside its first minute and
+may still carry startup work. larp's was taken after 43 minutes of running.
+If anything that bias favours larp.
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are
