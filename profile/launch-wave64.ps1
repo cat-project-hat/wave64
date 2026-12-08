@@ -208,6 +208,7 @@ param(
     [switch]$GuardRestAb,
     [switch]$AmbientShape,
     [switch]$WarmAll,
+    [int]$StreamBudgetMb = 0,
 
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
@@ -1417,6 +1418,27 @@ $runArgs = if ($rt.Form -eq 'exe') {
     @('run', "`"$exe`"", '--execute', '--console', $Console)
 } else {
     @('run', "`"$Game`"")
+}
+
+# larp takes the streaming budget on the command line, not as a switch, and
+# its own options.ini names the console's figures while doing so: "a number
+# lower than the game's own (6236 as a Series X, 3977 as a Series S)". That
+# is the only place in any of these projects where the console's streaming
+# budget is written down, which is why it is wired here and nowhere else.
+#
+# Its warning is worth repeating, because it is the flicker this repository
+# set out to avoid: "The game drops texture detail to fit; too low and
+# textures load and drop in turn." Untested here at any value.
+if ($StreamBudgetMb -gt 0) {
+    if ($script:Prefix -eq 'LARP') {
+        $runArgs += @('--stream-budget', "$StreamBudgetMb")
+        $note = if ($StreamBudgetMb -ge 6236) { 'at or above the title''s own 6236: changes nothing' }
+                elseif ($StreamBudgetMb -lt 3977) { 'below the Series S figure of 3977' }
+                else { 'between the Series S and Series X figures' }
+        Write-Host ("Stream budget    {0,8} MB (--stream-budget, {1})" -f $StreamBudgetMb, $note) -ForegroundColor Cyan
+    } else {
+        Write-Host ("Stream budget    -StreamBudgetMb is larp's own, not on $($rt.Name)") -ForegroundColor DarkYellow
+    }
 }
 
 $errLog = $log -replace '\.log$', '.err.log'

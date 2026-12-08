@@ -342,6 +342,31 @@ claiming a match. Tested here against three fixtures — a marker plus
 `longroad.example.toml` beside `longroad.exe` — and against a folder with
 none of those, which it correctly refuses.
 
+### Tuning larp: what can be carried over, and what cannot
+
+A first larp run through this profile delivered **5 of the 71 settings it
+computes**. The other 66 are not among larp's 188 switches, and they are the
+ones that matter here: `TEXTURE_SOFT_MB`, `VRAM_BUDGET_MB`, `SPARE_BLOCKS`,
+`GPU_DETILE`, `MEM_SUBPAGE`, the thread counts, the whole memory and
+streaming side. Name-matching them to larp switches that merely start the
+same way — `GPU_DETILE` to `GPU_TIMING`, `TEXTURE_SOFT_MB` to
+`TEXTURE_DETAIL` — would be the kind of reasoning this repository keeps a
+*what did not pay* section for. They are not wired.
+
+What **is** wired is the one thing larp documents and the others do not:
+
+| | |
+|---|---|
+| `-StreamBudgetMb <n>` | larp takes the streaming budget on its command line, `--stream-budget`, and its own `options.ini` names the console's figures while doing so: *"a number lower than the game's own (**6236 as a Series X**, 3977 as a Series S)"*. That is the only place in any of these projects where the console's streaming budget is written down. The script says which side of those two figures your number falls on, and refuses to pretend on a runtime that has no such argument. **Untested here at any value** — larp's own warning is the flicker this repository set out to avoid: *"The game drops texture detail to fit; too low and textures load and drop in turn."* |
+
+Read from larp's own `bin\launch.ps1`, which also fixes its command line:
+`larp.exe run "<title>" --execute [--console series-s] [--stream-budget N] --
+[-skipToIIS]`, and its real environment switches: `LARP_FRAME_RATE`,
+`LARP_HOST_MAX_WAVE` (32 or 64 lanes), `LARP_CORES`, `LARP_PRELOAD_THREADS`,
+`LARP_LEAVE_OUT`, `LARP_AMD_LEAVE_OUT`, `LARP_PIPELINE_HOLD`,
+`LARP_PIPELINE_WAIT_MS`. Its defaults for the thread counts are already
+`fast` and `max`, so this profile does not override them.
+
 ### What the leaderboard says, and what it does not
 
 PortWatch scores builds from players' own reports, all at 1440p upscaled to
