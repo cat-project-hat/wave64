@@ -596,6 +596,55 @@ menu, and the costs that matter — page guards, texture eviction, pipeline
 stalls — are all zero or near zero at a menu. This figure sets a floor, and
 the floor turns out to be cheap.
 
+### Why the remaining measurements need somebody at the controls
+
+This was tested rather than asserted. `-SkipIntro` was added, which passes the
+title's own `-skipToIIS` -- the argument larp's `bin/launch.ps1` sends by
+default -- through the engine to the title. Every layer in this family takes
+title arguments the same way: `apps/victory/src/main.rs` declares
+`#[arg(last = true)] title_args` and hands them on through `set_title_args`,
+and `victory-hle/src/modules/kernel.rs` builds the title's `argv` from them.
+
+**It arrives, and it does not help.** The running process's command line,
+read from `Win32_Process` during the run:
+
+```
+victory.exe run "...\game_scarlett_master.exe" --execute --console series-x -- -skipToIIS
+```
+
+The log confirms the title asked for its arguments (`the title's arguments`,
+once). The screen did not move: 30.0 fps at 13 draws/frame for the whole run,
+the same as without it. `-skipToIIS` is larp's launcher's argument for its own
+title build; this one does not act on it, at least not at this screen.
+
+**And the same log says there is nothing there to measure.** From
+`run-20261208-172931`, the overlay and the per-frame lines:
+
+| At that screen | |
+|---|---|
+| Frame | 30.0 fps, 33.3 ms, of which 0.3 ms preparing |
+| GPU | *"nothing of ours queued 32.6 ms (the card about 2% busy)"* |
+| Overlay | `cpu 21%, gpu 18%, ram 17.8/31.9 GB (process 4.5), vram 1.8/15.2 GB` |
+| Texture queue | 0 slots, 0 due |
+| Host copies on the card | **1 copy, 174 MB** |
+| Writes behind the guards | 0 since the start |
+
+One texture copy. Zero guarded writes. A card 2 % busy. The flicker counters
+(`neutral texture in the place of one not there, in the last second`) emitted
+**nothing at all** over the run, and the guard-rest A/B logged no switch,
+because `rest()` is reached lazily and the guards are never used here.
+
+So the two open measurements -- the flicker count before and after
+`-TextureAwayMs` / `-TextureRoomPercent`, and the `-GuardRestAb 500:3000`
+comparison -- are not blocked by missing tooling or an unknown switch. They
+are blocked because nothing is being drawn, and that is now a measured
+statement rather than a guess.
+
+(Also worth separating, since this file has conflated them before: at that
+screen the **process** held 4.5 GB while the **system** was at 17.8 GB of
+31.9. The profile pins at least 16 GB of title memory in RAM, so a system
+figure is not a process figure.)
+
 ## Corrections
 
 Figures published here and later found wrong, with what replaced them. They are

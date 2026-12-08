@@ -221,6 +221,21 @@ param(
     # (victory-gpu/src/watch.rs), not guessed. 500:3000 compares upstream's
     # measured value against its current default in one run.
     [string]$GuardRestAb = '',
+
+    # Arguments for the title itself, after the engine's own. Every layer in
+    # this family takes them the same way: `apps/victory/src/main.rs` declares
+    # `#[arg(last = true)] title_args` and hands them to the title through
+    # `set_title_args`, so they arrive at the title's command line. larp's own
+    # bin/launch.ps1 passes `-skipToIIS` by default, which is the title's
+    # argument to go straight in rather than sit at the intro -- that is how a
+    # measurement run reaches the world with nobody at the controls.
+    [string[]]$TitleArgs = @(),
+
+    # -TitleArgs -skipToIIS, which is what larp sends unless asked for the
+    # intro. Kept as its own switch because it is the one that makes a
+    # measured run possible: at a menu the guards cost 0.00 ms and 13 draws a
+    # frame, so there is nothing to measure.
+    [switch]$SkipIntro,
     [switch]$AmbientShape,
 
     # Flicker. foxhound names this one itself: a title that moves a texture
@@ -1517,6 +1532,20 @@ if ($StreamBudgetMb -gt 0) {
         Write-Host ("Stream budget    {0,8} MB (--stream-budget, {1})" -f $StreamBudgetMb, $note) -ForegroundColor Cyan
     } else {
         Write-Host ("Stream budget    -StreamBudgetMb is larp's own, not on $($rt.Name)") -ForegroundColor DarkYellow
+    }
+}
+
+# Title arguments go last, after a bare `--`: the engine's own parser stops
+# there (`#[arg(last = true)]`) and the rest reaches the title.
+$titleArgList = @()
+if ($SkipIntro) { $titleArgList += '-skipToIIS' }
+foreach ($a in $TitleArgs) { if ($a) { $titleArgList += $a } }
+if ($titleArgList.Count -gt 0) {
+    $runArgs += '--'
+    $runArgs += $titleArgList
+    Write-Host ("Title arguments  {0}" -f ($titleArgList -join ' ')) -ForegroundColor Cyan
+    if ($SkipIntro) {
+        Write-Host "                 -skipToIIS: straight in, so a run reaches the world unattended" -ForegroundColor DarkYellow
     }
 }
 

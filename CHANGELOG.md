@@ -29,6 +29,27 @@ measured on the single machine described in the README; figures marked
 
 ### Explained
 
+- **`-SkipIntro` and `-TitleArgs` send arguments to the title itself**, after
+  a bare `--`. Same mechanism every layer in this family uses
+  (`#[arg(last = true)] title_args`). `-SkipIntro` sends `-skipToIIS`, what
+  larp's launcher sends by default.
+- **Tested, and it does not reach the world on this title build.** The
+  process command line showed `-- -skipToIIS` and the log showed the title
+  asking for its arguments, but the screen stayed at 30.0 fps / 13 draws per
+  frame. Kept because it is the documented mechanism and costs nothing, not
+  because it works here.
+- **Why the remaining measurements are blocked, now with numbers.** At that
+  screen: 1 host texture copy on the card (174 MB), 0 slots in the texture
+  queue, 0 writes behind the guards since the start, the card *"about 2%
+  busy"*. The flicker counter emitted nothing over the whole run and the
+  guard-rest A/B logged no switch, because `rest()` is only reached when the
+  guards are used. The blocker is that nothing is drawn -- not a missing
+  switch.
+- Separated two figures this file had conflated: at that screen the process
+  held 4.5 GB while the system was at 17.8 of 31.9 GB. The profile pins at
+  least 16 GB of title memory in RAM, so a system figure is not a process
+  figure.
+
 - **foxhound's idle cost was measured, and it is 13x lower than this file
   said.** 0.23 and 0.24 cores over two 25 s windows in its steady state, at a
   menu producing 30.0 fps at 13 draws/frame, with 4,580 MB working set. The
