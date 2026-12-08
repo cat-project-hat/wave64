@@ -331,14 +331,14 @@ fork gave itself and builds everything from it. It looks for, in this order:
 2. an `apps\<name>` folder — the workspace member that builds the layer,
 3. a `<name>.example.toml` beside it,
 
-then for the binary at `bin\<name>.exe`, `targetelease\<name>.exe` or
+then for the binary at `bin\<name>.exe`, `target\release\<name>.exe` or
 `<name>.exe`, in the folder you gave and in `runtime\` below it. The switch
 prefix is that same name, uppercased.
 
 A runtime found this way is **never marked tuned**: no switch list has been
 taken from it, so the translation says so and prints what it sent rather than
 claiming a match. Tested here against three fixtures — a marker plus
-`bin\larp.exe`, an engine under `runtime\` with `appsictory`, and a bare
+`bin\larp.exe`, an engine under `runtime\` with `apps\victory`, and a bare
 `longroad.example.toml` beside `longroad.exe` — and against a folder with
 none of those, which it correctly refuses.
 
