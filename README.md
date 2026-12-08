@@ -357,6 +357,7 @@ What **is** wired is the one thing larp documents and the others do not:
 
 | | |
 |---|---|
+| `-PipelineHoldDrawn` | larp's `pipeline_hold`, in its own words: *"What the first screen waits for: all (every shader the game made before) or **drawn** (only those drawn in earlier sessions: faster to the menu, the rest is built while you play)."* That is the same trade `warm --used` turned out to be worth on foxhound — 2,079 pipelines in 183 s against hours for all 83,558. larp defaults to `all`; this does not change its default, it only lets you ask for the other. Untested here |
 | `-StreamBudgetMb <n>` | larp takes the streaming budget on its command line, `--stream-budget`, and its own `options.ini` names the console's figures while doing so: *"a number lower than the game's own (**6236 as a Series X**, 3977 as a Series S)"*. That is the only place in any of these projects where the console's streaming budget is written down. The script says which side of those two figures your number falls on, and refuses to pretend on a runtime that has no such argument. **Untested here at any value** — larp's own warning is the flicker this repository set out to avoid: *"The game drops texture detail to fit; too low and textures load and drop in turn."* |
 
 Read from larp's own `bin\launch.ps1`, which also fixes its command line:

@@ -209,6 +209,7 @@ param(
     [switch]$AmbientShape,
     [switch]$WarmAll,
     [int]$StreamBudgetMb = 0,
+    [switch]$PipelineHoldDrawn,
 
     # foxhound only. One-sided windows become reserved buffers whose 64 KiB
     # pages get memory only as they are filled; a page never written holds
@@ -1551,6 +1552,22 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
             Write-Host ("                 -AmbientShape: {0}" -f (Switch-Label 'AMBIENT_SHAPE')) -ForegroundColor DarkYellow
         }
         Write-Host "                   for a run with no title profile; it can pick wrong passes" -ForegroundColor DarkYellow
+    }
+    # larp's own two answers to the cost this profile measured on foxhound,
+    # both quoted from its options.ini rather than guessed.
+    #
+    # pipeline_hold: "What the first screen waits for: all (every shader the
+    # game made before) or drawn (only those drawn in earlier sessions:
+    # faster to the menu, the rest is built while you play)." That is the
+    # same trade `warm --used` turned out to be worth on foxhound: 2,079
+    # pipelines in 183 s against hours for all 83,558. larp defaults to all;
+    # this does not change its default, it only lets you ask for the other.
+    if ($PipelineHoldDrawn) {
+        if (Set-Switch 'PIPELINE_HOLD' 'drawn') {
+            Write-Host ("                 first screen waits only for pipelines drawn before ({0})" -f (Switch-Label 'PIPELINE_HOLD')) -ForegroundColor Yellow
+        } else {
+            Write-Host ("                 -PipelineHoldDrawn: {0}" -f (Switch-Label 'PIPELINE_HOLD')) -ForegroundColor DarkYellow
+        }
     }
     if ($GuardRestAb) {
         # '1' wrote nothing over a run with the world loaded. Its two
