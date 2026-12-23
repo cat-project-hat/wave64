@@ -18,6 +18,10 @@ measured on the single machine described in the README; figures marked
   game). A texture made less than a second ago went back to the grey stand-in
   each time the title gave it another slot, though its upload had run. The
   engine now goes by the upload itself.
+- **Less memory walked to find what the title wrote** (wave64 X 0.2.2, not yet
+  run in the game). Windows no longer walks up to 8 MiB between two ranges the
+  engine asks about, 512 KiB at most. 19.9 ms against 24.5 in a synthetic
+  benchmark *(here)*; that work is a smaller part of a real frame.
 - **`-ShowAtOnce`** shows new textures without the grey stand-in. Untested.
 - **`drive-to-world.ps1 -Process`** drives an engine that is not `victory`.
 - **Black shadows and silhouettes.** With ray tracing off the engine estimates
