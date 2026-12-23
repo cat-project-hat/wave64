@@ -14,10 +14,10 @@ measured on the single machine described in the README; figures marked
   script, "RAM limit" in the settings. Windows holds it, with any engine;
   wave64 X from 0.2.0 also sends out first the title's pages under textures the card
   has its copy of. It does not lower what the game commits.
-- **Less grey flicker on what streams in** (wave64 X 0.2.1, not yet run in the
-  game). A texture made less than a second ago went back to the grey stand-in
-  each time the title gave it another slot, though its upload had run. The
-  engine now goes by the upload itself.
+- **An attempt at the grey flicker that did not work** (wave64 X 0.2.1). The engine
+  shows a new texture as soon as its upload has run instead of counting a second.
+  In the game that changed 3 slots of 275,000 (run 232730): the case is rare, and
+  the grey stand-in still shows for about one frame on what streams in.
 - **Less memory walked to find what the title wrote** (wave64 X 0.2.2, not yet
   run in the game). Windows no longer walks up to 8 MiB between two ranges the
   engine asks about, 512 KiB at most. 19.9 ms against 24.5 in a synthetic
