@@ -6,6 +6,8 @@ measured on the single machine described in the README; figures marked
 
 ## Unreleased
 
+## 0.3.16 — 2026-12-23
+
 ### Fixed
 
 - **The profile kept the card busy without a pause.** `CARD_AWAKE=1` went to
