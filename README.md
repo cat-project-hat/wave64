@@ -1406,6 +1406,11 @@ Other switches:
 | `-NoLook` | turn the image-correctness switches off; debugging only |
 | `-FastBoot` | skip logos and menus; testing only |
 | `-RayTracing` | enable the structure builder. It prints a warning and should stay off: upstream calls it broken. |
+| `-ShowAtOnce` | show a new texture without waiting for its upload to finish. Off by default: the neutral grey stands in for it meanwhile, a frame or less on average. On, that grey goes, and the card may read memory that is not there yet |
+| `-MaxRamGb <n>` | the most RAM the game may occupy, in GB; 0 sets no limit (the default). Windows holds it: what does not fit goes to the page file, so the PC stays usable, and the game waits for the disk when it needs more than this at once. It lowers what sits in RAM, not what the game commits. Must be 0 or at least 4 |
+| `-GuardRestUs <n>` | how long a guard rests, in microseconds, before the engine asks the write watch again. 0 keeps the engine's own default. Upstream measured 500 µs (about 1.0 ms a frame less on one PC, RTX 4070 / Ryzen 5 5600X / Series S) and then went back to 3,000 µs "until it is measured on more" — so 500 is a measured improvement looking for a second machine |
+| `-CardAwake` | keep the card's clocks up between submissions with a never-ending compute job. Costs power and heat all the time. Off unless given |
+| `-Relay <0\|1\|2>` | the relay's stage. 2 is the engine's own default and what this profile sends: a submission that reads title memory a flight's shaders may write waits only for the flights that declared that memory, not for everything in the air. 1 makes every such submission wait for everything — slower, and the conservative setting if a run is losing the device. 0 turns the relay off. Kept because two runs out of two with the world loaded ended with "host GPU device removed after 6 submissions sent ahead (effective relay mode 2)" — that names the relay, so the relay is what to vary. It does not show the relay is at fault |
 
 <details>
 <summary><b>Why frames freeze, and the trade-off behind the fix</b></summary>

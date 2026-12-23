@@ -1099,7 +1099,7 @@ $env:SCARLETT_MAP_THREADS         = '1'
 # pause so that its clocks never drop, menus included. The profile sent it to
 # every run until 2026-12-23 while its own documents said it did not.
 if ($CardAwake) { $env:SCARLETT_CARD_AWAKE = '1' }
-if ($MaxRamGb -gt 0) { $env:VICTORY_MAX_RAM_GB = "$MaxRamGb" } else { Remove-Item Env:VICTORY_MAX_RAM_GB -ErrorAction SilentlyContinue }
+if ($MaxRamGb -gt 0) { $env:SCARLETT_MAX_RAM_GB = "$MaxRamGb" } else { Remove-Item Env:SCARLETT_MAX_RAM_GB -ErrorAction SilentlyContinue }
 $env:SCARLETT_SHOW_AFTER          = if ($ShowAtOnce) { '0' } else { '1' }
 $env:SCARLETT_THIN                = '1'
 $env:SCARLETT_UPLOAD_AHEAD        = '4'   # prefetch, to hide seek latency on a hard disk
@@ -1844,13 +1844,13 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
 # whatever the sun does not reach is black: people in a cutscene were
 # silhouettes. title\profile.toml tells it, by the length and hash of six names.
 # A profile of the player's own, installed or beside the engine, wins.
-if ($script:Prefix -eq 'VICTORY' -and -not $env:VICTORY_TITLE_PROFILE_DIR) {
+if ($script:Prefix -eq 'VICTORY' -and -not $env:SCARLETT_TITLE_PROFILE_DIR) {
     $own = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'foxhound\profiles\*\profile*.toml'),
                                  (Join-Path (Split-Path $vic -Parent) 'profile*.toml'),
                                  (Join-Path $Game 'profile*.toml') -ErrorAction SilentlyContinue)
     $roles = Join-Path $Here 'title'
     if ($own.Count -eq 0 -and (Test-Path -LiteralPath (Join-Path $roles 'profile.toml'))) {
-        $env:VICTORY_TITLE_PROFILE_DIR = $roles
+        $env:SCARLETT_TITLE_PROFILE_DIR = $roles
         Write-Host "Indirect light   its programs are named by profile\title\profile.toml" -ForegroundColor Cyan
     }
 }
