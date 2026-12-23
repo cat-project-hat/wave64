@@ -187,6 +187,10 @@ namespace Wave64
             // ScarlettPort, read from its clap definition. AnyXboxX is gone
             // (451) and its continuation El1xr is a launcher of its own, so
             // this engine is what wave64 can actually drive of that family.
+            @"LARP|target\release\larp.exe",
+            @"LARP|larp.exe",
+            @"longroad|target\release\longroad.exe",
+            @"longroad|longroad.exe",
             @"VIctory|target\release\victory.exe",
             @"VIctory|third_party\victory\target\release\victory.exe",
             @"VIctory|victory.exe",
@@ -202,6 +206,75 @@ namespace Wave64
             // DLLs that sit beside the game, and its only executable is a shader
             // compiler.
         };
+
+        // The engine's executable in a folder, or null.
+        public static string EngineExe(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir)) return null;
+                foreach (var k in Known)
+                {
+                    var exe = Path.Combine(dir, k.Substring(k.IndexOf('|') + 1));
+                    if (File.Exists(exe)) return exe;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        // What to call the engine in a folder. Several projects ship a
+        // victory.exe and they are not the same engine: ours carries an
+        // engine.txt, foxhound's release its own Foxhound.exe.
+        public static string EngineLabel(string dir)
+        {
+            var name = RuntimeName(dir);
+            if (name == null) return null;
+            try
+            {
+                var exe = EngineExe(dir);
+                var tag = Path.Combine(Path.GetDirectoryName(exe), "engine.txt");
+                if (File.Exists(tag))
+                    using (var r = new StreamReader(tag))
+                    {
+                        var line = r.ReadLine();
+                        if (!string.IsNullOrEmpty(line)) return line.Trim();
+                    }
+                if (File.Exists(Path.Combine(dir, "Foxhound.exe"))) return "foxhound";
+                if (exe.IndexOf("AnyXboxX", StringComparison.OrdinalIgnoreCase) >= 0) return "AnyXboxX";
+            }
+            catch { }
+            return name;
+        }
+
+        // Engines found without being told: ours, the one in use, and the
+        // folders beside this one. One level, so it stays instant.
+        public List<string> Engines()
+        {
+            var found = new List<string>();
+            Action<string> add = d =>
+            {
+                if (!HasRuntime(d)) return;
+                foreach (var f in found) if (string.Equals(f, d, StringComparison.OrdinalIgnoreCase)) return;
+                found.Add(d);
+            };
+            var repo = Repo;
+            if (repo != null) add(Path.Combine(repo, "engine"));
+            add(Runtime);
+            try
+            {
+                var up = repo == null ? null : Directory.GetParent(repo);
+                if (up != null)
+                    foreach (var d in Directory.GetDirectories(up.FullName)) add(d);
+            }
+            catch { }
+            return found;
+        }
+
+        string Repo
+        {
+            get { return Profile == null ? null : Directory.GetParent(Path.GetDirectoryName(Profile)).FullName; }
+        }
 
         public static string RuntimeName(string dir)
         {
@@ -246,7 +319,7 @@ namespace Wave64
             {
                 var repo = Directory.GetParent(Path.GetDirectoryName(l.Profile)).FullName;
                 var up = Directory.GetParent(repo);
-                foreach (var c in new[] { repo, up == null ? null : Path.Combine(up.FullName, "ScarlettPort") })
+                foreach (var c in new[] { Path.Combine(repo, "engine"), repo, up == null ? null : Path.Combine(up.FullName, "ScarlettPort") })
                     if (c != null && HasRuntime(c)) { l.Runtime = c; break; }
             }
 
@@ -265,8 +338,10 @@ namespace Wave64
             {
                 try
                 {
-                    var toml = Path.Combine(l.Runtime, @"engine\scarlett.toml");
-                    if (File.Exists(toml))
+                    foreach (var toml in new[] { Path.Combine(l.Runtime, @"engine\scarlett.toml"),
+                                                 Path.Combine(l.Runtime, "victory.toml"),
+                                                 Path.Combine(Path.GetDirectoryName(EngineExe(l.Runtime)), "victory.toml") })
+                    if (l.Game == null && File.Exists(toml))
                         foreach (var line in File.ReadAllLines(toml))
                         {
                             var m = System.Text.RegularExpressions.Regex.Match(
@@ -516,6 +591,28 @@ namespace Wave64
         public int PipelinesBuilt, PipelinesRefused;
         public bool RuntimeFound, ProfileFound;
 
+        // Pipelines are good for one driver and one engine. The ledger does not
+        // say which, so the script leaves a key beside it (the same one).
+        public bool PipelinesStale;
+
+        static bool Stale(Paths l)
+        {
+            try
+            {
+                var exe = Paths.EngineExe(l.Runtime);
+                if (exe == null || !Path.GetFileName(exe).Equals("victory.exe", StringComparison.OrdinalIgnoreCase)) return false;
+                var versions = new SortedSet<string>(StringComparer.Ordinal);
+                using (var q = new ManagementObjectSearcher("SELECT DriverVersion FROM Win32_VideoController"))
+                    foreach (ManagementObject o in q.Get())
+                        if (o["DriverVersion"] != null) versions.Add((string)o["DriverVersion"]);
+                var key = string.Join(",", versions) + "|" + Path.GetFullPath(exe).ToLowerInvariant() + "|" + new FileInfo(exe).Length;
+                var stamp = Path.Combine(l.Cache, @"pipelines\wave64-warm.txt");
+                if (!File.Exists(stamp)) return true;
+                using (var r = new StreamReader(stamp)) return r.ReadLine() != key;
+            }
+            catch { return false; }
+        }
+
         // Upstream asks for RAM plus page file to reach 52 GB.
         public const long CommitWanted = 52L * 1024;
 
@@ -547,6 +644,7 @@ namespace Wave64
             }
             catch { }
 
+            s.PipelinesStale   = Stale(l);
             s.PipelinesBuilt   = CountLines(Path.Combine(l.Cache, @"pipelines\warm-done.txt"));
             s.PipelinesRefused = CountLines(Path.Combine(l.Cache, @"pipelines\warm-bad.txt"));
             return s;
@@ -1075,6 +1173,175 @@ namespace Wave64
         }
     }
 
+    // The title while it runs: found by its engine's executable, read from the
+    // render window's own caption ("... 28 fps 35.7 ms/frame 3400 draws/frame"),
+    // which every engine of this family keeps up to date. Nothing is injected.
+    class Game
+    {
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+
+        static readonly System.Text.RegularExpressions.Regex Caption =
+            new System.Text.RegularExpressions.Regex(@"([0-9.]+) fps ([0-9.]+) ms/frame ([0-9]+) draws/frame");
+
+        // Under this many draws a frame it is a menu or a loading screen, and
+        // its frame rate says nothing about the game.
+        public const int WorldDraws = 300;
+
+        readonly string exe;
+        Process proc;
+        IntPtr window;
+        TimeSpan cpuWas;
+        DateTime cpuAt, seen;
+
+        public double Fps, Ms, Cores;
+        public int Draws;
+        public long PrivateMb, ResidentMb;
+        public readonly List<float> History = new List<float>();
+        readonly List<double> world = new List<double>();
+        public long PeakMb;
+
+        public Game(string enginePath) { exe = enginePath; }
+
+        public bool Found { get { return proc != null; } }
+        public bool HasWindow { get { return window != IntPtr.Zero; } }
+        public TimeSpan Played { get { return proc == null ? TimeSpan.Zero : DateTime.UtcNow - seen; } }
+
+        public void Sample()
+        {
+            var now = DateTime.UtcNow;
+            try
+            {
+                if (proc == null)
+                {
+                    foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    {
+                        bool ours = false;
+                        try { ours = string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase); } catch { }
+                        if (ours && proc == null) { proc = p; seen = now; cpuAt = now; cpuWas = p.TotalProcessorTime; }
+                        else p.Dispose();
+                    }
+                    if (proc == null) return;
+                }
+                proc.Refresh();
+                // Pipelines are prepared by the same program before the game is.
+                if (proc.HasExited) { proc.Dispose(); proc = null; return; }
+                PrivateMb  = proc.PrivateMemorySize64 >> 20;
+                ResidentMb = proc.WorkingSet64 >> 20;
+                PeakMb = Math.Max(PeakMb, ResidentMb);
+                var cpu = proc.TotalProcessorTime;
+                var span = (now - cpuAt).TotalSeconds;
+                if (span > 0.2) { Cores = (cpu - cpuWas).TotalSeconds / span; cpuWas = cpu; cpuAt = now; }
+            }
+            catch { return; }
+
+            Fps = Ms = 0; Draws = 0;
+            uint want = (uint)proc.Id;
+            EnumWindows((h, l) =>
+            {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid != want) return true;
+                var sb = new StringBuilder(512);
+                GetWindowTextW(h, sb, sb.Capacity);
+                var m = Caption.Match(sb.ToString());
+                if (!m.Success) return true;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                window = h;
+                double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, inv, out Fps);
+                double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Float, inv, out Ms);
+                int.TryParse(m.Groups[3].Value, out Draws);
+                return false;
+            }, IntPtr.Zero);
+
+            History.Add((float)Fps);
+            if (History.Count > 180) History.RemoveAt(0);
+            if (Draws >= WorldDraws) world.Add(Fps);
+        }
+
+        // Asks the title to close as its close button does (SC_CLOSE): it leaves a
+        // bare WM_CLOSE unanswered.
+        public bool AskToClose()
+        {
+            return window != IntPtr.Zero && PostMessageW(window, 0x0112, (IntPtr)0xF060, IntPtr.Zero);
+        }
+
+        public void Kill() { try { if (proc != null && !proc.HasExited) proc.Kill(); } catch { } }
+
+        // One line about the session, from samples taken in the world only.
+        public string Summary()
+        {
+            if (world.Count < 10) return null;
+            var s = new List<double>(world);
+            s.Sort();
+            return string.Format("{0:0} fps median, {1:0} at the slowest 5%, {2:0.0} GB of RAM at most",
+                s[s.Count / 2], s[s.Count / 20], PeakMb / 1024.0);
+        }
+    }
+
+    // The figures while the title runs, with the last three minutes of frame
+    // rate against the 30 fps line.
+    class LivePanel : Control
+    {
+        public Game Game;
+
+        public LivePanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Height = 92;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Palette.Ground);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (var b = new SolidBrush(Palette.Strip))
+            using (var p = Draw.Round(new Rectangle(0, 0, Width - 1, Height - 1), 10)) g.FillPath(b, p);
+            if (Game == null) return;
+
+            bool world = Game.Draws >= Game.WorldDraws;
+            var none = "\u2014";
+            var cells = new[]
+            {
+                new[] { Game.HasWindow ? Game.Fps.ToString("0") : none, "fps" },
+                new[] { Game.HasWindow ? Game.Ms.ToString("0.0") : none, "ms a frame" },
+                new[] { Game.Found ? (Game.ResidentMb / 1024.0).ToString("0.0") : none, "GB of RAM" },
+                new[] { Game.Found ? Game.Cores.ToString("0.0") : none, "CPU cores" },
+                new[] { Game.Found ? string.Format("{0}:{1:00}", (int)Game.Played.TotalMinutes, Game.Played.Seconds) : none,
+                        !Game.HasWindow ? "preparing" : world ? "in the world" : "menu or loading" },
+            };
+            int cw = Math.Min(118, (int)(Width * 0.62) / cells.Length);
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var ink = i == 0 && world ? (Game.Fps >= 29 ? Palette.Ok : Palette.Warn) : Palette.Ink;
+                using (var f = new Font("Segoe UI Semibold", 19f))
+                using (var b = new SolidBrush(ink)) g.DrawString(cells[i][0], f, b, 14 + i * cw, 14);
+                using (var f = new Font("Segoe UI", 8.25f))
+                using (var b = new SolidBrush(Palette.Dim)) g.DrawString(cells[i][1], f, b, 18 + i * cw, 56);
+            }
+
+            var r = new Rectangle(24 + cells.Length * cw, 14, Width - 40 - cells.Length * cw, Height - 28);
+            if (r.Width < 60) return;
+            const float top = 60f;
+            float y30 = r.Bottom - r.Height * 30f / top;
+            using (var pen = new Pen(Palette.Rule) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, r.X, y30, r.Right, y30);
+            using (var f = new Font("Segoe UI", 7.5f))
+            using (var b = new SolidBrush(Palette.Faint)) g.DrawString("30", f, b, r.X, y30 - 14);
+            if (Game.History.Count < 2) return;
+            var pts = new PointF[Game.History.Count];
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] = new PointF(r.Right - (pts.Length - 1 - i) * r.Width / 179f,
+                                    r.Bottom - r.Height * Math.Min(top, Game.History[i]) / top);
+            using (var pen = new Pen(Palette.Amd, 1.8f)) g.DrawLines(pen, pts);
+        }
+    }
+
     class Shell : Form
     {
         readonly Paths layout = Paths.Resolve();
@@ -1082,8 +1349,8 @@ namespace Wave64
 
         readonly XTile play    = new XTile { Hero = true, Title = "Play" };
         readonly XTile preload = new XTile { Title = "Build pipelines" };
-        readonly XTile choose  = new XTile { Title = "Choose folder" };
-        readonly XTile runtime = new XTile { Title = "Choose runtime" };
+        readonly XTile choose  = new XTile { Title = "Game folder" };
+        readonly XTile runtime = new XTile { Title = "Engine" };
         readonly XTile verify  = new XTile { Title = "Verify files" };
         readonly XTile pagef   = new XTile { Title = "Fix page file" };
         readonly XTile logs    = new XTile { Title = "Open logs" };
@@ -1094,6 +1361,10 @@ namespace Wave64
         readonly TextBox output = new TextBox();
         readonly Progress bar = new Progress { Visible = false };
         readonly Timer tick = new Timer { Interval = 1000 };
+        readonly LivePanel live = new LivePanel { Visible = false };
+        readonly Timer watch = new Timer { Interval = 1000 };
+        Game game;
+        DateTime closeAsked = DateTime.MaxValue;
 
         // Preload progress. `total` comes from the runtime's own line; `done`
         // is the ledger it appends to, so both are read rather than guessed.
@@ -1129,7 +1400,8 @@ namespace Wave64
                     }
             };
 
-            play.Click    += (s, e) => Run(opts.Switches());
+            play.Click    += (s, e) => { if (game != null) StopGame(); else Play(); };
+            watch.Tick    += (s, e) => WatchTick();
             preload.Click += (s, e) =>
             {
                 preloading = true; preTotal = 0; preStart = DateTime.UtcNow;
@@ -1156,6 +1428,7 @@ namespace Wave64
             output.TabStop = false;
             Controls.Add(output);
             Controls.Add(bar);
+            Controls.Add(live);
             tick.Tick += (s, e) => PreloadTick();
 
             Refresh2();
@@ -1192,7 +1465,7 @@ namespace Wave64
                 g.DrawString("wave64", f, b, 76, 24);
             using (var f = new Font("Segoe UI", 8.25f))
             using (var b = new SolidBrush(Palette.Dim))
-                g.DrawString("AMD profile for the ScarlettPort runtime", f, b, 78, 50);
+                g.DrawString("Game launcher  \u00b7  " + (Paths.EngineLabel(layout.Runtime) ?? "no engine yet"), f, b, 78, 50);
 
             // The figures live in a strip under the header, so they are read
             // once and then stop competing with the tiles.
@@ -1264,6 +1537,11 @@ namespace Wave64
                 bar.SetBounds(pad, bottom, w, bar.Height);
                 bottom += bar.Height + gap;
             }
+            if (live.Visible)
+            {
+                live.SetBounds(pad, bottom, w, live.Height);
+                bottom += live.Height + gap;
+            }
             int left = ClientSize.Height - bottom - pad;
             output.Visible = output.TextLength > 0 && left > 60;
             if (output.Visible) output.SetBounds(pad, bottom, w, left);
@@ -1280,17 +1558,21 @@ namespace Wave64
             // The hero says the next thing to do, in order, so a first run reads
             // as a short checklist rather than an error.
             play.Sub = !status.ProfileFound ? "profile\\launch-wave64.ps1 is missing beside this program"
-                     : !status.RuntimeFound ? "Step 1 of 3: choose your ScarlettPort folder"
+                     : !status.RuntimeFound ? "Step 1 of 3: choose an engine"
                      : layout.Game == null  ? "Step 2 of 3: choose the folder holding your copy"
                      : status.PipelinesBuilt < 1000 ? "Step 3 of 3: build pipelines, or press Play and accept the stalls"
-                     : running != null      ? "Running. Close the title to come back."
-                     : "Series S profile  \u00b7  " + status.PipelinesBuilt.ToString("N0") + " pipelines ready";
+                     : game != null         ? "Closes the game"
+                     : running != null      ? "Busy"
+                     : Settings.Get("LastSession") ?? (opts.SeriesX ? "Series X" : "Series S") + " profile  \u00b7  " +
+                       (status.PipelinesStale ? "first start prepares pipelines" : "pipelines ready");
+            play.Title = game != null ? "Stop" : "Play";
 
             runtime.Sub = layout.Runtime == null
                 ? "Not set \u2014 installed separately, see the README"
-                : Shorten(layout.Runtime, 30);
+                : Paths.EngineLabel(layout.Runtime);
 
-            preload.Sub = status.PipelinesBuilt > 0
+            preload.Sub = status.PipelinesStale ? "Driver or engine changed: needed"
+                : status.PipelinesBuilt > 0
                 ? status.PipelinesBuilt.ToString("N0") + " built, " +
                   (status.PipelinesRefused == 0 ? "none refused" : status.PipelinesRefused.ToString("N0") + " refused")
                 : "Nothing built yet";
@@ -1302,7 +1584,7 @@ namespace Wave64
             settings.Sub = opts.Summary();
             settings.Enabled = running == null;
 
-            play.Enabled    = ready && running == null;
+            play.Enabled    = game != null || (ready && running == null);
             preload.Enabled = ready && running == null;
             runtime.Enabled = running == null;
             verify.Enabled  = status.RuntimeFound && layout.Game != null && running == null;
@@ -1332,9 +1614,81 @@ namespace Wave64
         // put in front of someone who just downloaded a zip.
         void ChooseRuntime()
         {
+            var menu = new ContextMenuStrip { ShowImageMargin = false };
+            foreach (var dir in layout.Engines())
+            {
+                var d = dir;
+                bool used = string.Equals(d, layout.Runtime, StringComparison.OrdinalIgnoreCase);
+                menu.Items.Add((used ? "\u2022 " : "   ") + Paths.EngineLabel(d) + "   \u2014   " + d,
+                               null, (s, e) => UseEngine(d));
+            }
+            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("   Another folder\u2026", null, (s, e) => BrowseRuntime());
+            menu.Show(runtime, new Point(0, runtime.Height));
+        }
+
+        void UseEngine(string dir)
+        {
+            Settings.ScarlettDir = dir;
+            layout.Runtime = dir;
+            Append("engine set to " + Paths.EngineLabel(dir) + " at " + dir);
+            Refresh2();
+        }
+
+        void Play()
+        {
+            var exe = Paths.EngineExe(layout.Runtime);
+            if (running != null || exe == null) return;
+            Run("-ScarlettDir \"" + layout.Runtime + "\" " + opts.Switches());
+            if (running == null) return;
+            game = new Game(exe);
+            closeAsked = DateTime.MaxValue;
+            live.Game = game; live.Visible = true;
+            watch.Start();
+            OnResize(EventArgs.Empty);
+            Refresh2();
+        }
+
+        void WatchTick()
+        {
+            if (game == null) return;
+            game.Sample();
+            live.Invalidate();
+            if ((DateTime.UtcNow - closeAsked).TotalSeconds > 15)
+            {
+                closeAsked = DateTime.MaxValue;
+                if (MessageBox.Show(this, "The game has not closed. End it now?", "wave64",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes && game != null)
+                    game.Kill();
+            }
+        }
+
+        void StopGame()
+        {
+            if (MessageBox.Show(this, "Close the game? Anything it has not saved is lost.", "wave64",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK || game == null) return;
+            // Its own way out first; ended only if that goes unanswered.
+            if (game.AskToClose()) { closeAsked = DateTime.UtcNow; Append("asked the game to close"); }
+            else if (game.Found) game.Kill();
+            else Append("the engine has not started yet; try again in a moment");
+        }
+
+        void GameEnded()
+        {
+            if (game == null) return;
+            watch.Stop();
+            var line = game.Summary();
+            if (line != null) { Settings.Set("LastSession", "Last: " + line); Append("session: " + line); }
+            game = null;
+            live.Visible = false; live.Game = null;
+            OnResize(EventArgs.Empty);
+        }
+
+        void BrowseRuntime()
+        {
             using (var d = new FolderBrowserDialog())
             {
-                d.Description = "Pick your runtime folder: ScarlettPort, XCL or Five Star Recomp.";
+                d.Description = "Pick the folder of an engine: wave64 X, foxhound, AnyXboxX, LARP, longroad, ScarlettPort, XCL.";
                 d.ShowNewFolderButton = false;
                 if (layout.Runtime != null) d.SelectedPath = layout.Runtime;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -1343,16 +1697,13 @@ namespace Wave64
                 if (found == null)
                 {
                     MessageBox.Show(this,
-                        "That folder does not hold a built ScarlettPort runtime.\r\n\r\n" +
-                        d.SelectedPath + "\r\n\r\nExpected: engine\\target\\release\\scarlett.exe\r\n\r\n" +
-                        "Download a ScarlettPort release, or build it from source. The README has both.",
+                        "No engine this launcher knows is in that folder.\r\n\r\n" + d.SelectedPath +
+                        "\r\n\r\nPick the folder holding victory.exe, larp.exe, longroad.exe or scarlett.exe, " +
+                        "or the project's own folder if you built it.",
                         "wave64", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                Settings.ScarlettDir = d.SelectedPath;
-                layout.Runtime = d.SelectedPath;
-                Append("runtime set to " + found + " at " + d.SelectedPath);
-                Refresh2();
+                UseEngine(d.SelectedPath);
             }
         }
 
@@ -1391,8 +1742,8 @@ namespace Wave64
         void Verify()
         {
             if (layout.Runtime == null || layout.Game == null) return;
-            var vic = Path.Combine(layout.Runtime, @"engine\target\release\scarlett.exe");
-            if (!File.Exists(vic)) { Append("scarlett.exe not found at " + vic); return; }
+            var vic = Paths.EngineExe(layout.Runtime);
+            if (vic == null) { Append("no engine found in " + layout.Runtime); return; }
 
             output.Clear();
             Append("Verifying " + layout.Game);
@@ -1445,6 +1796,7 @@ namespace Wave64
                 Append("");
                 Append(ending(p.ExitCode));
                 running = null;
+                GameEnded();
                 if (preloading) { preloading = false; tick.Stop(); bar.Visible = false; OnResize(EventArgs.Empty); }
                 Refresh2();
             }));
@@ -1589,7 +1941,7 @@ namespace Wave64
         {
             if (running != null && !running.HasExited)
             {
-                if (MessageBox.Show(this, "Something is still running. Close anyway?", "wave64",
+                if (MessageBox.Show(this, game != null ? "The game is still running. Close the launcher anyway? The game stays open." : "Something is still running. Close anyway?", "wave64",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 { e.Cancel = true; return; }
             }

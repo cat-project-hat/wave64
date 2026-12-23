@@ -26,8 +26,8 @@
 ---
 
 Every surviving project in this space is tuned for NVIDIA. wave64 is the AMD
-side: a profile and a launcher over the ScarlettPort runtime, plus one patch to
-its engine. Native wave64, a page pool that stays off the Windows commit limit,
+side: a **game launcher**, a tuned profile behind its Play button, and an engine
+of its own, **wave64 X**, a fork of foxhound 0.8.3. Native wave64, a page pool that stays off the Windows commit limit,
 worker pools sized for the card, and a window that asks for what it needs
 instead of naming environment variables.
 
@@ -58,6 +58,30 @@ figures it will let you check.
 > Where a number comes from another project it says so and names their
 > hardware. Where something was not measured, it says that too.
 
+### The launcher
+
+`launcher\wave64.exe` finds the engine and the game, starts them, and stays
+with them:
+
+- **Engine** lists every engine it finds next to it (wave64 X, foxhound,
+  AnyXboxX, LARP, longroad, ScarlettPort, XCL) and switches in one click. An
+  engine in `engine\` beside the launcher is the one used unless another is picked.
+- **While the game runs**: frame rate, frame time, RAM, CPU cores and play time,
+  with the last three minutes drawn against the 30 fps line. The figures come
+  from the game window's own caption and from Windows; nothing is injected.
+- **Stop** asks the game to close, and offers to end it only if it does not.
+- **After**: the session's median and slowest 5 %, from the world only, so a
+  menu at 30 fps does not flatter it.
+
+### wave64 X, the engine
+
+Same switches and same `victory.exe` name as foxhound, so everything made for
+foxhound works with it. What differs so far is one thing: the upload memory of
+command lists is kept up to the peak recently in use, where foxhound keeps a
+fixed 128 MiB on a 32 GB PC and makes the rest again all the time.
+`VICTORY_SCRATCH_ADAPT=0` turns it off. Credits and licence (GPL-3.0) are
+foxhound's and those of the projects it names.
+
 ## Project status
 
 <!-- Structured for readers and for trackers that re-read this file. Figures
@@ -69,7 +93,7 @@ figures it will let you check.
 | **Stage** | In control — the open world loads and is playable |
 | **Frame rate** | 14.4 fps median in the open world over 173 samples; 10th percentile 10.5, 90th 21.6, worst 1.4, best 28.7. 30 fps in menus and the intro, which is the title's own cap. |
 | **Tested on** | AMD RX 6900 XT 16 GB · AMD Ryzen 7 5700G (8C/16T) · 32 GB RAM · Windows 11 26300 · title on a SATA hard disk, runtime cache on NVMe |
-| **Family** | Independent profile over the ScarlettPort runtime; not a fork |
+| **Family** | Launcher and profile are independent; the engine, wave64 X, is a fork of foxhound 0.8.3 |
 | **Not reached** | 60 fps, which is unreachable on this hardware — see [The ceiling](#the-ceiling) |
 
 ## Quick start

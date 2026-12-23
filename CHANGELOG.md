@@ -10,6 +10,15 @@ measured on the single machine described in the README; figures marked
 
 - **The profile kept the card busy without a pause.** `CARD_AWAKE=1` went to
   every run while the notes said it was off. Now off unless `-CardAwake`.
+- **Black shadows and silhouettes.** With ray tracing off the engine estimates
+  the indirect light, but only once told which programs carry it.
+  A title profile in `profile/title/` tells it; none is in this repository, and
+  without one the shadows stay black. Same cutscene before and after: people were black, and are lit.
+- **0.2 fps after a driver update.** A new driver voids the compiled pipelines,
+  while the ledger went on counting them as built. They are prepared before the
+  game opens whenever the driver or the engine changed (`-SkipWarm` skips it).
+- **"Build pipelines" with foxhound's family** called `preload`, a command those
+  engines do not have. It calls `warm`.
 - **The launcher names the engine it runs.** AnyXboxX's `victory.exe` and
   foxhound's were both shown as "VIctory / foxhound", and a day of measurements
   was filed under the wrong one. The entries of 0.3.15 below about 0.23 cores,
@@ -18,6 +27,12 @@ measured on the single machine described in the README; figures marked
 
 ### Added
 
+- **The launcher is a launcher.** It lists the engines it finds and switches
+  between them, shows frame rate, frame time, RAM, CPU and play time while the
+  game runs, stops it cleanly, and sums the session up. "Verify files" works
+  with every engine, not ScarlettPort alone.
+- **wave64 X 0.1.0**, our own engine, a fork of foxhound 0.8.3, used by default
+  when it is in `engine\` beside the launcher.
 - `-Relay 0|1|2`, and `profile/drive-to-world.ps1`, which presses through the
   menus and reports frame rate and draws once the world is drawn.
 

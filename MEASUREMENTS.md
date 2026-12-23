@@ -551,6 +551,25 @@ If anything that bias favours larp.
 > too high. Re-measured properly below: foxhound's steady state at a menu is
 > **0.23 cores**, not 3.14. The 3.14 was startup work.
 
+### wave64 X 0.1.0, 2026-12-23
+
+RX 6900 XT, Ryzen 7 5700G, 32 GB, game on a SATA hard disk, Series X profile,
+ray tracing off. Unattended runs into the opening cutscenes, 2 to 3 minutes each.
+
+| Run | What differs | fps median | Upload memory waited for |
+|---|---|---|---|
+| 215748 | pipelines voided by a driver update | 0.2 | |
+| 220713 | pipelines prepared first, scratch memory follows use | 17 | 9,233 times, 7.5 s |
+| 221530 | the same with `VICTORY_SCRATCH_ADAPT=0` | 18 | 78,526 times, 58.0 s |
+| 222214 | scratch memory follows use, indirect light profile | 16 | 14,209 times, 10.5 s |
+
+- The scratch change removes most of those waits. It shows **no gain in frame
+  rate** here: they are on list threads, the scenes differ from run to run
+  (medians of 1,297 to 2,536 draws), and one run each proves nothing at 1 fps.
+- **RAM is not lower**: 16.8 GB resident at the end of 220713.
+- Ground missing and cars with few polygons remain in the cutscenes. The likely
+  cause is streaming from the hard disk; not tested on an SSD.
+
 ### AnyXboxX at a menu, in its steady state (filed as foxhound at first)
 
 > **Corrected on 2026-12-23: every run of 2026-12-08 from 17:14 on was

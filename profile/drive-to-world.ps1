@@ -9,6 +9,8 @@
 # -LaunchArgs is passed to launch-wave64.ps1 unchanged.
 param(
     [int]$BootS = 100,
+    # Longest wait for the window: a run after a driver update compiles first.
+    [int]$WindowS = 1500,
     [int]$PressRounds = 12,
     [int]$WorldDraws = 300,
     [int]$WatchS = 240,
@@ -42,8 +44,9 @@ $p = Start-Process powershell.exe -ArgumentList (@('-NoProfile', '-File', "`"$la
 Write-Host ("launched pid {0}: {1}" -f $p.Id, ($LaunchArgs -join ' '))
 $t0 = Get-Date
 $h = [IntPtr]::Zero
-while (((Get-Date) - $t0).TotalSeconds -lt ($BootS + 120)) {
+while (((Get-Date) - $t0).TotalSeconds -lt $WindowS) {
     Start-Sleep -Seconds 5
+    if ($p.HasExited) { Write-Host "the launch script ended with code $($p.ExitCode) before any window"; exit 1 }
     $h = Find-RenderWindow
     if ($h -ne [IntPtr]::Zero -and ((Get-Date) - $t0).TotalSeconds -ge $BootS) { break }
 }

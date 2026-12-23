@@ -503,7 +503,10 @@ function Find-Runtime([string]$dir) {
                 # one because this said "VIctory / foxhound" for all.
                 $name = $r.Name
                 if ($r.Prefix -eq 'VICTORY') {
-                    $name = if (Test-Path -LiteralPath (Join-Path $dir 'Foxhound.exe')) { 'foxhound (release)' }
+                    # engine.txt beside the exe is how our own build says what it is.
+                    $tag = Join-Path (Split-Path $exe -Parent) 'engine.txt'
+                    $name = if (Test-Path -LiteralPath $tag) { (Get-Content -LiteralPath $tag -TotalCount 1).Trim() }
+                            elseif (Test-Path -LiteralPath (Join-Path $dir 'Foxhound.exe')) { 'foxhound (release)' }
                             elseif ($exe -match 'wave64x') { 'wave64 X' }
                             elseif ($exe -match 'AnyXboxX') { "AnyXboxX's VIctory" }
                             else { $name }
@@ -611,7 +614,8 @@ if (-not $rt) { $rt = Find-LooseRuntime $env:SCARLETT_DIR }
 if (-not $rt) {
     $up = Split-Path $Here -Parent
     $gp = Split-Path $up -Parent
-    foreach ($c in @($up, (Join-Path $gp 'ScarlettPort'), (Join-Path $gp 'xcl'),
+    # wave64's own engine first: engine\ beside profile\.
+    foreach ($c in @((Join-Path $up 'engine'), $up, (Join-Path $gp 'ScarlettPort'), (Join-Path $gp 'xcl'),
                      (Join-Path $gp 'five-star-recomp'), (Join-Path $gp 'five-star-recomp'))) {
         $rt = Find-Runtime $c
         if ($rt) { break }
@@ -679,6 +683,11 @@ function Set-Switch([string]$bare, [string]$value) {
 $TitleExe = 'game_scarlett_master.exe'
 $Game = $GameDir
 if (-not $Game) { $Game = $env:SCARLETT_GAME_DIR }
+if (-not $Game) {
+    # The folder picked in the launcher's window, so both use the same copy.
+    $saved = (Get-ItemProperty 'HKCU:\Software\wave64' -ErrorAction SilentlyContinue).GameDir
+    if ($saved -and (Test-Path -LiteralPath (Join-Path $saved $TitleExe))) { $Game = $saved }
+}
 if (-not $Game) {
     # ScarlettPort keeps its settings at engine\scarlett.toml; foxhound and
     # VIctory keep theirs beside the layer as victory.toml. Look for whichever
@@ -962,6 +971,9 @@ if ($vendor -ne 'AMD' -and $vendor -ne 'unknown') {
 # -- Paths ------------------------------------------------------------------
 $env:SCARLETT_GAME_DIR  = $Game
 $env:SCARLETT_CACHE_DIR = $Cache
+# The shader and warm steps below run before the settings are translated; without
+# this they filled another cache than the one the game reads.
+if ($script:Prefix -ne 'SCARLETT') { Set-Item -LiteralPath ("Env:{0}_CACHE_DIR" -f $script:Prefix) -Value $Cache }
 New-Item -ItemType Directory -Force $Cache | Out-Null
 
 # ===========================================================================
@@ -1385,6 +1397,7 @@ $fingerprint = [BitConverter]::ToString(
     [Security.Cryptography.SHA256]::Create().ComputeHash(
         [Text.Encoding]::UTF8.GetBytes(($keyed -join "`n")))).Replace('-','').Substring(0,16)
 
+$warmNow = $false
 $stamp = Join-Path $logs 'shaders.done'
 $stale = $true
 if (Test-Path $stamp) {
@@ -1393,6 +1406,11 @@ if (Test-Path $stamp) {
 
 if ($Preload -and -not $rt.Tuned) {
     Write-Warning ("{0} has no 'preload' command; that is a ScarlettPort feature. Skipping it." -f $rt.Name)
+}
+elseif ($Preload -and $script:Prefix -eq 'VICTORY') {
+    # victory.exe has `warm`, not `preload`. Done below, once the settings the
+    # translations depend on are in place.
+    $warmNow = $true
 }
 elseif ($Preload) {
     # `scarlett preload --all` runs `shaders` then `warm` over the whole book
@@ -1451,7 +1469,7 @@ elseif (-not $SkipShaders -and $stale) {
     $ErrorActionPreference = 'Stop'
     if ($code -ne 0) { throw "scarlett shaders failed (exit $code)" }
 
-    if (-not $SkipWarm) {
+    if (-not $SkipWarm -and $script:Prefix -ne 'VICTORY') {
         # Measured here on foxhound, which is why this is no longer a bare
         # `warm`. The record held 83,558 pipelines and the driver's cache had
         # none of them for the current key, so every one was being compiled
@@ -1485,7 +1503,7 @@ elseif (-not $SkipShaders -and $stale) {
 # ===========================================================================
 # Start
 # ===========================================================================
-if ($NoLaunch) {
+if ($NoLaunch -and -not $warmNow) {
     Write-Host ""
     Write-Host "-NoLaunch: stopping before the title starts." -ForegroundColor Cyan
     exit 0
@@ -1799,6 +1817,59 @@ if ($rt.Prefix -and $rt.Prefix -ne 'SCARLETT') {
         }
     }
     Write-Host ''
+}
+
+# ---------------------------------------------------------------------------
+# Which of the title's programs carry the indirect light
+# ---------------------------------------------------------------------------
+# With ray tracing off the engine puts an estimate in the place of the light the
+# title traces rays for, but it must be told which programs to follow. Untold,
+# whatever the sun does not reach is black: people in a cutscene were
+# silhouettes. title\profile.toml tells it, by the length and hash of six names.
+# A profile of the player's own, installed or beside the engine, wins.
+if ($script:Prefix -eq 'VICTORY' -and -not $env:VICTORY_TITLE_PROFILE_DIR) {
+    $own = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'foxhound\profiles\*\profile*.toml'),
+                                 (Join-Path (Split-Path $vic -Parent) 'profile*.toml'),
+                                 (Join-Path $Game 'profile*.toml') -ErrorAction SilentlyContinue)
+    $roles = Join-Path $Here 'title'
+    if ($own.Count -eq 0 -and (Test-Path -LiteralPath (Join-Path $roles 'profile.toml'))) {
+        $env:VICTORY_TITLE_PROFILE_DIR = $roles
+        Write-Host "Indirect light   its programs are named by profile\title\profile.toml" -ForegroundColor Cyan
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Compiled pipelines are good for one driver and one engine
+# ---------------------------------------------------------------------------
+# A driver update throws the library away ("rejected; starting an empty one"),
+# and the ledger in warm-done.txt goes on saying 88,578. The first run after
+# one then compiled everything while the world was drawn: 0.2 fps median over
+# three minutes, frames of 10 s, which is the engine's cap on what one frame
+# waits for pipelines (run 20261223-215748). So what earlier runs drew first is
+# made here, before the game opens, whenever the driver or the engine changed.
+if ($script:Prefix -eq 'VICTORY') {
+    $drivers = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
+                Where-Object DriverVersion | ForEach-Object DriverVersion | Sort-Object -Unique) -join ','
+    $exeInfo = Get-Item -LiteralPath $vic
+    $warmKey = '{0}|{1}|{2}' -f $drivers, $exeInfo.FullName.ToLowerInvariant(), $exeInfo.Length
+    $warmStamp = Join-Path $Cache 'pipelines\wave64-warm.txt'
+    $had = if (Test-Path -LiteralPath $warmStamp) { Get-Content -LiteralPath $warmStamp -TotalCount 1 } else { '' }
+    $drawnBefore = Test-Path -LiteralPath (Join-Path $Cache 'pipelines\early-pipelines.txt')
+    if ($warmNow -or ($drawnBefore -and $had -ne $warmKey -and -not $SkipWarm)) {
+        if (-not $warmNow) {
+            Write-Host "The graphics driver or the engine changed: preparing the pipelines before the game opens." -ForegroundColor Yellow
+            Write-Host "A few minutes, once. -SkipWarm skips it, and the game compiles them while you play." -ForegroundColor DarkGray
+        }
+        $warmArgs = @('warm')
+        if (-not $WarmAll) { $warmArgs += '--used' }
+        $ErrorActionPreference = 'Continue'
+        & $vic @warmArgs
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -eq 0) { Set-Content -LiteralPath $warmStamp -Value $warmKey -Encoding utf8 }
+        else { Write-Warning "preparing the pipelines ended with code $code; starting anyway" }
+    }
+    if ($NoLaunch) { exit 0 }
 }
 
 $proc = Start-Process -FilePath $vic `
