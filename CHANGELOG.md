@@ -12,8 +12,12 @@ measured on the single machine described in the README; figures marked
   every run while the notes said it was off. Now off unless `-CardAwake`.
 - **A limit on the game's RAM, 8 GB from the launcher.** `-MaxRamGb` in the
   script, "RAM limit" in the settings. Windows holds it, with any engine;
-  wave64 X 0.2.0 also sends out first the title's pages under textures the card
+  wave64 X from 0.2.0 also sends out first the title's pages under textures the card
   has its copy of. It does not lower what the game commits.
+- **Less grey flicker on what streams in** (wave64 X 0.2.1, not yet run in the
+  game). A texture made less than a second ago went back to the grey stand-in
+  each time the title gave it another slot, though its upload had run. The
+  engine now goes by the upload itself.
 - **`-ShowAtOnce`** shows new textures without the grey stand-in. Untested.
 - **`drive-to-world.ps1 -Process`** drives an engine that is not `victory`.
 - **Black shadows and silhouettes.** With ray tracing off the engine estimates
