@@ -551,7 +551,22 @@ If anything that bias favours larp.
 > too high. Re-measured properly below: foxhound's steady state at a menu is
 > **0.23 cores**, not 3.14. The 3.14 was startup work.
 
-### foxhound at a menu, re-measured in its steady state
+### AnyXboxX at a menu, in its steady state (filed as foxhound at first)
+
+> **Corrected on 2026-12-23: every run of 2026-12-08 from 17:14 on was
+> AnyXboxX's `victory.exe` (built 2026-11-28), not foxhound.** The launcher
+> called both "VIctory / foxhound". Their GPU sources differ in some 150 files.
+> So, below and in the two sections after this one:
+>
+> - the 0.23 cores are AnyXboxX's, and foxhound's menu cost is still unknown;
+>   the "21x less than larp" ratio is withdrawn;
+> - `CARD_AWAKE` was **on**: this profile sent it. It is opt-in now;
+> - the lost device and the shader that does not translate are AnyXboxX's.
+>   foxhound's logs here have neither, over 197 reports in the world, so the
+>   32 KiB limit is **not** a ceiling "no switch changes": it is one
+>   translator's gap;
+> - the world did load there twice, at up to 1,856 draws a frame, and the device
+>   was lost both times.
 
 The run above was sampled inside its first minute. This one was left running
 and sampled twice, 25 s each, after it had settled; the title was **not**

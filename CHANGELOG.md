@@ -4,6 +4,23 @@ All notable changes to this profile. Dates are ISO. Figures marked *(here)* were
 measured on the single machine described in the README; figures marked
 *(upstream)* are quoted from another project on its own hardware.
 
+## Unreleased
+
+### Fixed
+
+- **The profile kept the card busy without a pause.** `CARD_AWAKE=1` went to
+  every run while the notes said it was off. Now off unless `-CardAwake`.
+- **The launcher names the engine it runs.** AnyXboxX's `victory.exe` and
+  foxhound's were both shown as "VIctory / foxhound", and a day of measurements
+  was filed under the wrong one. The entries of 0.3.15 below about 0.23 cores,
+  "21x less CPU", the 32 KiB "ceiling" and the lost device are **AnyXboxX's**;
+  see the correction in MEASUREMENTS.md.
+
+### Added
+
+- `-Relay 0|1|2`, and `profile/drive-to-world.ps1`, which presses through the
+  menus and reports frame rate and draws once the world is drawn.
+
 ## 0.3.15 — 2026-12-08
 
 ### Added

@@ -236,6 +236,24 @@ param(
     # measured run possible: at a menu the guards cost 0.00 ms and 13 draws a
     # frame, so there is nothing to measure.
     [switch]$SkipIntro,
+
+    # Keep the card's clocks up between submissions with a never-ending
+    # compute job (CARD_AWAKE). Costs power and heat all the time.
+    [switch]$CardAwake,
+
+    # The relay's stage. 2 is the engine's own default and what this profile
+    # has always sent: a submission that reads title memory a flight's shaders
+    # may write waits only for the flights that declared that memory, not for
+    # everything in the air. 1 makes every such submission wait for
+    # everything -- slower, and the conservative setting if a run is losing
+    # the device. 0 turns the relay off.
+    #
+    # Here for one reason: with the world loaded, two runs out of two ended
+    # with "host GPU device removed after 6 submissions sent ahead (effective
+    # relay mode 2)". That names the relay, so the relay is what to vary. It
+    # does not show the relay is at fault.
+    [ValidateSet('', '0', '1', '2')]
+    [string]$Relay = '',
     [switch]$AmbientShape,
 
     # Flicker. foxhound names this one itself: a title that moves a texture
@@ -480,7 +498,18 @@ function Find-Runtime([string]$dir) {
         foreach ($rel in $r.Paths) {
             $exe = Join-Path $dir $rel
             if (Test-Path -LiteralPath $exe) {
-                return [pscustomobject]@{ Name = $r.Name; Exe = $exe; Dir = $dir
+                # Several projects ship a victory.exe. Their engines are not
+                # the same, and measurements were once filed under the wrong
+                # one because this said "VIctory / foxhound" for all.
+                $name = $r.Name
+                if ($r.Prefix -eq 'VICTORY') {
+                    $name = if (Test-Path -LiteralPath (Join-Path $dir 'Foxhound.exe')) { 'foxhound (release)' }
+                            elseif ($exe -match 'wave64x') { 'wave64 X' }
+                            elseif ($exe -match 'AnyXboxX') { "AnyXboxX's VIctory" }
+                            else { $name }
+                    $name += ', built ' + (Get-Item -LiteralPath $exe).LastWriteTime.ToString('yyyy-MM-dd')
+                }
+                return [pscustomobject]@{ Name = $name; Exe = $exe; Dir = $dir
                                           Tuned = $r.Tuned; Form = $r.Form
                                           Prefix = $r.Prefix }
             }
@@ -1028,7 +1057,7 @@ if (-not $NoLook) {
 # ===========================================================================
 $env:SCARLETT_OWN_UPSCALER        = '1'   # the title's own upscaler
 $env:SCARLETT_NO_WATCHDOG         = '1'   # avoids the crash on a first compile
-$env:SCARLETT_RELAY               = '2'
+$env:SCARLETT_RELAY               = if ($Relay) { $Relay } else { '2' }
 $env:SCARLETT_TEXTURE_NO_WAIT     = '1'
 $env:SCARLETT_WIDE_BACK           = '1'
 $env:SCARLETT_CARD_REHASH_RUNS    = '1'
@@ -1038,7 +1067,10 @@ $env:SCARLETT_RELAY_COPY          = '1'
 $env:SCARLETT_CARD_STEPS          = '2'
 $env:SCARLETT_INDIRECT_BATCH      = '2'
 $env:SCARLETT_MAP_THREADS         = '1'
-$env:SCARLETT_CARD_AWAKE          = '1'
+# Off unless asked for: it keeps a compute job counting on the card without a
+# pause so that its clocks never drop, menus included. The profile sent it to
+# every run until 2026-12-23 while its own documents said it did not.
+if ($CardAwake) { $env:SCARLETT_CARD_AWAKE = '1' }
 $env:SCARLETT_SHOW_AFTER          = '1'
 $env:SCARLETT_THIN                = '1'
 $env:SCARLETT_UPLOAD_AHEAD        = '4'   # prefetch, to hide seek latency on a hard disk
