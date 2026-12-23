@@ -19,6 +19,8 @@
 #   -SeriesS             Series S profile (less memory, the title asks for less)
 #   -SkipShaders         skip shader translation
 #   -SkipWarm            skip the pipeline warm-up after translation
+#   -NoPreread           do not read the game's first files into the cache first
+#   -PrereadGb <n>       at most this much of them (6)
 #   -WarmAll             warm every recorded pipeline, not only the ones the
 #                        title draws first (hours instead of minutes)
 #   -ThinThreads <n>     override the recording pool size, to A/B it
@@ -73,6 +75,8 @@
 param(
     [switch]$SkipShaders,
     [switch]$SkipWarm,
+    [switch]$NoPreread,
+    [ValidateRange(0.25, 16)][double]$PrereadGb = 6,
     # Run as a Series S instead of a Series X. The title picks its
     # resolution and its memory budgets by the console it is told it is on,
     # so this is not a cosmetic setting: as a Series S it is given 7,776 MiB
@@ -1868,6 +1872,21 @@ if ($script:Prefix -eq 'VICTORY') {
     $warmStamp = Join-Path $Cache 'pipelines\wave64-warm.txt'
     $had = if (Test-Path -LiteralPath $warmStamp) { Get-Content -LiteralPath $warmStamp -TotalCount 1 } else { '' }
     $drawnBefore = Test-Path -LiteralPath (Join-Path $Cache 'pipelines\early-pipelines.txt')
+    # What the last runs read first, read into Windows' file cache beside the
+    # pipelines (another disk, or none of the processor). wave64 X from 0.3.0
+    # has the command; other engines answer with an error and are left alone.
+    $preread = $null
+    if (-not $NoPreread -and -not $NoLaunch) {
+        $ErrorActionPreference = 'Continue'
+        & $vic preread --help *> $null
+        $has = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = 'Stop'
+        if ($has) {
+            $gb = $PrereadGb.ToString([Globalization.CultureInfo]::InvariantCulture)
+            Write-Host "Reading the game's first files ahead (at most $gb GB, 90 s; -NoPreread skips it)..." -ForegroundColor Cyan
+            $preread = Start-Process -FilePath $vic -ArgumentList 'preread', '--gb', $gb, '--seconds', '90' -NoNewWindow -PassThru
+        }
+    }
     if ($warmNow -or ($drawnBefore -and $had -ne $warmKey -and -not $SkipWarm)) {
         if (-not $warmNow) {
             Write-Host "The graphics driver or the engine changed: preparing the pipelines before the game opens." -ForegroundColor Yellow
@@ -1882,6 +1901,7 @@ if ($script:Prefix -eq 'VICTORY') {
         if ($code -eq 0) { Set-Content -LiteralPath $warmStamp -Value $warmKey -Encoding utf8 }
         else { Write-Warning "preparing the pipelines ended with code $code; starting anyway" }
     }
+    if ($preread) { $preread.WaitForExit() }
     if ($NoLaunch) { exit 0 }
 }
 

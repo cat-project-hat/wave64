@@ -22,6 +22,10 @@ measured on the single machine described in the README; figures marked
   run in the game). Windows no longer walks up to 8 MiB between two ranges the
   engine asks about, 512 KiB at most. 19.9 ms against 24.5 in a synthetic
   benchmark *(here)*; that work is a smaller part of a real frame.
+- **The game's first files are read ahead** (wave64 X 0.3.0, not yet run in the
+  game). The engine writes down what a run reads; the launcher reads it again in
+  disk order before the next one opens, beside the pipelines. The first run only
+  writes the list. At most 6 GB and 90 s; `-NoPreread` skips it.
 - **`-ShowAtOnce`** shows new textures without the grey stand-in. Untested.
 - **`drive-to-world.ps1 -Process`** drives an engine that is not `victory`.
 - **Black shadows and silhouettes.** With ray tracing off the engine estimates

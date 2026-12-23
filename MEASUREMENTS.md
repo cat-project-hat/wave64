@@ -763,3 +763,23 @@ listed rather than deleted.
 | XCL failed on this title: workers exited 1, `0x2`, no image | Its log holds one error in 4,548 s. It translated 99.2% of shaders and built 89.4% of pipelines; the preparation was cancelled, and all 12 workers exiting within 0.1 s is a parent going away, not a failure. The run was never completed |
 | XCL translated 26,400 of 26,503 shaders, 432 fallbacks | 26,285 of 26,503 and 661 fallbacks. The earlier figures were read mid-run |
 | `SCARLETT_TEXTURE_SOFT_MB` caps the 4,639 MB of host copies of title memory, and never fired | It caps a different bucket, *copies of textures the title fills that the host copied into*, which held 70 MB in 21 copies. It did not fire because it is far above that bucket, and no setting of it would have reduced the 4,639 MB. `-LeanMemory` was built on this misreading and shows no effect |
+
+### One pass with the 8 GB limit, wave64 X 0.2.2 (run 232730)
+
+One run, stopped by hand after two minutes in the world, against run 223746 (wave64 X
+0.1.0, no limit). Not an A/B: the engine and the limit both differ.
+
+| | no limit, 0.1.0 | 8 GB, 0.2.2 |
+|---|---|---|
+| RAM held by the game | 18 to 20 GB | 8.0 GB |
+| fps, median of the first two minutes in the world | 18.2 | 17.2 |
+| from the first frames to the world | 1 min 20 s | 3 min 30 s |
+| kernel time asking what the title wrote | about 4 ms a frame | about 4 ms a frame |
+
+- The limit costs little frame rate here, but Windows counted 27,000 to 42,000 page
+  faults a second, and the game still commits 26 GB.
+- The slower loading has no proven cause: the limit, or files that were no longer in
+  Windows' cache.
+- The nearer askings of 0.2.2 show no gain in the game; theirs was in a benchmark only.
+- `victory preread` alone, 200 MB of `levels.rpf` on the hard disk: 1.7 s, then 0.1 s
+  from the cache. Its effect on loading the game is not measured yet.
