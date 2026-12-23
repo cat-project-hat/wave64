@@ -88,6 +88,10 @@ param(
     [switch]$FastBoot,
     [switch]$NoLook,
     [switch]$NoFileBacked,
+    # Show a new texture without waiting for its upload to finish. Off: the
+    # neutral grey stands in for it meanwhile, a frame or less on average. On,
+    # that grey goes, and the card may read memory that is not there yet.
+    [switch]$ShowAtOnce,
     [switch]$NoMonitor,
     [switch]$Preload,
     [switch]$NoLaunch,
@@ -107,6 +111,14 @@ param(
     # Minimum working set kept in RAM for the title, in GB. -1 picks half of
     # installed RAM; 0 turns it off. See the block near the launch.
     [int]$KeepRamGb = -1,
+    # The most RAM the game may occupy, in GB; 0 sets no limit. Windows holds
+    # it: what does not fit goes to the page file, so the PC stays usable, and
+    # the game waits for the disk when it needs more than this at once. It
+    # lowers what sits in RAM, not what the game commits.
+    # wave64 X from 0.2.0 holds it itself as well (VICTORY_MAX_RAM_GB), and
+    # sends out first the title's pages under textures the card has.
+    [ValidateScript({ if ($_ -eq 0 -or $_ -ge 4) { $true } else { throw 'MaxRamGb is 0 (no limit) or at least 4.' } })]
+    [int]$MaxRamGb = 0,
     # How long a frame may wait for a pipeline that is not built yet, in ms.
     # -1 picks from whether a preload has been run. This is the freeze/pop
     # trade-off: higher means freezes, lower means objects appear late.
@@ -1083,7 +1095,8 @@ $env:SCARLETT_MAP_THREADS         = '1'
 # pause so that its clocks never drop, menus included. The profile sent it to
 # every run until 2026-12-23 while its own documents said it did not.
 if ($CardAwake) { $env:SCARLETT_CARD_AWAKE = '1' }
-$env:SCARLETT_SHOW_AFTER          = '1'
+if ($MaxRamGb -gt 0) { $env:VICTORY_MAX_RAM_GB = "$MaxRamGb" } else { Remove-Item Env:VICTORY_MAX_RAM_GB -ErrorAction SilentlyContinue }
+$env:SCARLETT_SHOW_AFTER          = if ($ShowAtOnce) { '0' } else { '1' }
 $env:SCARLETT_THIN                = '1'
 $env:SCARLETT_UPLOAD_AHEAD        = '4'   # prefetch, to hide seek latency on a hard disk
 $env:SCARLETT_JOIN_PARTS          = '16'  # merge more reads (default 8)
@@ -1906,6 +1919,9 @@ $proc = Start-Process -FilePath $vic `
 if ($KeepRamGb -lt 0) {
     $KeepRamGb = if ($lowRam) { [int]($ramMB / 1024 / 4) } else { [int]($ramMB / 1024 / 2) }
 }
+if ($MaxRamGb -gt 0 -and $KeepRamGb -gt [int][Math]::Floor($MaxRamGb / 2)) {
+    $KeepRamGb = [Math]::Max(1, [int][Math]::Floor($MaxRamGb / 2))
+}
 if ($KeepRamGb -gt 0 -and $proc) {
     if (-not ('Wave64.Ws' -as [type])) {
         Add-Type -Namespace Wave64 -Name Ws -MemberDefinition @'
@@ -1914,13 +1930,20 @@ public static extern bool SetProcessWorkingSetSizeEx(IntPtr h, UIntPtr min, UInt
 '@
     }
     $min = [uint64]$KeepRamGb * 1GB
+    # Without a limit: a hard minimum, a soft maximum. With one: the reverse.
+    $max = if ($MaxRamGb -gt 0) { [uint64]$MaxRamGb * 1GB } else { $min * 2 }
+    $flags = if ($MaxRamGb -gt 0) { 0x2 -bor 0x4 } else { 0x1 -bor 0x8 }
     try {
         $ok = [Wave64.Ws]::SetProcessWorkingSetSizeEx(
-                $proc.Handle, [UIntPtr]$min, [UIntPtr]($min * 2), 0x1 -bor 0x8)
+                $proc.Handle, [UIntPtr]$min, [UIntPtr]$max, $flags)
         if ($ok) {
-            Write-Host ("Memory          at least {0} GB of the title's memory kept in RAM" -f $KeepRamGb) -ForegroundColor Cyan
+            if ($MaxRamGb -gt 0) {
+                Write-Host ("Memory          at most {0} GB of RAM for the game" -f $MaxRamGb) -ForegroundColor Cyan
+            } else {
+                Write-Host ("Memory          at least {0} GB of the title's memory kept in RAM" -f $KeepRamGb) -ForegroundColor Cyan
+            }
         } else {
-            Write-Warning ("Windows refused to keep {0} GB in RAM (error {1}); running without it." -f `
+            Write-Warning ("Windows refused the memory limits ({0} GB kept, error {1}); running without them." -f `
                 $KeepRamGb, [Runtime.InteropServices.Marshal]::GetLastWin32Error())
         }
     } catch {

@@ -10,6 +10,12 @@ measured on the single machine described in the README; figures marked
 
 - **The profile kept the card busy without a pause.** `CARD_AWAKE=1` went to
   every run while the notes said it was off. Now off unless `-CardAwake`.
+- **A limit on the game's RAM, 8 GB from the launcher.** `-MaxRamGb` in the
+  script, "RAM limit" in the settings. Windows holds it, with any engine;
+  wave64 X 0.2.0 also sends out first the title's pages under textures the card
+  has its copy of. It does not lower what the game commits.
+- **`-ShowAtOnce`** shows new textures without the grey stand-in. Untested.
+- **`drive-to-world.ps1 -Process`** drives an engine that is not `victory`.
 - **Black shadows and silhouettes.** With ray tracing off the engine estimates
   the indirect light, but only once told which programs carry it.
   A title profile in `profile/title/` tells it; none is in this repository, and

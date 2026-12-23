@@ -14,6 +14,8 @@ param(
     [int]$PressRounds = 12,
     [int]$WorldDraws = 300,
     [int]$WatchS = 240,
+    # The engine's process: victory, larp...
+    [string]$Process = 'victory',
     # Arguments for launch-wave64.ps1, as one array: -LaunchArgs @('-Relay','1').
     # (A bare -- does not stop PowerShell binding the rest to this script.)
     [string[]]$LaunchArgs = @()
@@ -34,7 +36,7 @@ function Get-Readout([IntPtr]$h) {
     return [pscustomobject]@{ Fps = 0; Ms = 0; Draws = -1 }
 }
 function Find-RenderWindow {
-    $out = & (Join-Path $here 'press-a.ps1') -List 2>$null | Out-String
+    $out = & (Join-Path $here 'press-a.ps1') -List -Name $Process 2>$null | Out-String
     if ($out -match '(0x[0-9a-f]+)\s+True\s+sgaWindowClass') { return [IntPtr][Convert]::ToInt64($Matches[1].Substring(2), 16) }
     return [IntPtr]::Zero
 }
@@ -55,7 +57,7 @@ Write-Host ("render window 0x{0:x} at {1} s" -f [int64]$h, [int]((Get-Date) - $t
 
 $inWorld = $false
 for ($r = 1; $r -le $PressRounds -and -not $inWorld; $r++) {
-    & (Join-Path $here 'press-a.ps1') -Hwnd ('{0:x}' -f [int64]$h) -Key Enter -Times 2 -GapMs 1500 | Out-Null
+    & (Join-Path $here 'press-a.ps1') -Name $Process -Hwnd ('{0:x}' -f [int64]$h) -Key Enter -Times 2 -GapMs 1500 | Out-Null
     for ($k = 0; $k -lt 4; $k++) {
         Start-Sleep -Seconds 3
         $ro = Get-Readout $h
@@ -90,4 +92,4 @@ $guards = [regex]::Matches($text, 'guards per frame: ([0-9]+)') | ForEach-Object
 $switch = ([regex]::Matches($text, 'guard-rest switch')).Count
 Write-Host ("log {0}" -f $log.Name)
 Write-Host ("device removed lines {0}; guard-rest switches {1}; guards/frame {2}" -f $removed, $switch, $(if ($guards) { "max $(($guards | Measure-Object -Maximum).Maximum)" } else { 'none' }))
-Get-Process victory -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }
+Get-Process $Process -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }

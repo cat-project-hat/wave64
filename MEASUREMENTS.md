@@ -566,7 +566,16 @@ ray tracing off. Unattended runs into the opening cutscenes, 2 to 3 minutes each
 - The scratch change removes most of those waits. It shows **no gain in frame
   rate** here: they are on list threads, the scenes differ from run to run
   (medians of 1,297 to 2,536 draws), and one run each proves nothing at 1 fps.
-- **RAM is not lower**: 16.8 GB resident at the end of 220713.
+- **RAM is not lower** with the scratch change: 16.8 GB resident at the end of
+  220713.
+- **What holds the RAM** (223746, no limit, fps median 17 over 181 s): 18 to
+  20 GB resident in the world, down to 0.5 GB of the PC's memory free. The title asks for about 13.8 GB itself, as on a
+  console, where its textures are not held a second time on a card.
+- **With `-MaxRamGb 8`** (224310, engine 0.1.0, so Windows alone choosing):
+  8.0 GB resident, 27.5 GB committed. Over the first minute of the same
+  cutscenes, 12 samples each: median 20 fps against 21 without a limit.
+  Stopped there: too short to say what it costs later, or in play.
+  0.2.0, which chooses the pages itself, has not been run in the game.
 - Ground missing and cars with few polygons remain in the cutscenes. The likely
   cause is streaming from the hard disk; not tested on an SSD.
 

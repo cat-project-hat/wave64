@@ -477,7 +477,9 @@ namespace Wave64
     class Options
     {
         public bool SeriesX, Measure, Capture, RayTracing, FastBoot, Look, FileBacked, BootSound, ListLazy, Lockless, PartialWritten, FrontSift, GpuDetile;
-        public int PipelineWaitMs, KeepRamGb, ThinThreads, SpareBlocks;
+        // The most RAM the game may hold unless the player says otherwise, in GB.
+        const int MaxRamDefault = 8;
+        public int PipelineWaitMs, KeepRamGb, MaxRamGb, ThinThreads, SpareBlocks;
         public string CaptureWindow, CacheDir;
 
         public static Options Load()
@@ -499,6 +501,7 @@ namespace Wave64
                 GpuDetile      = Settings.Flag("GpuDetile", true),
                 PipelineWaitMs = Settings.Number("PipelineWaitMs", -1),
                 KeepRamGb      = Settings.Number("KeepRamGb", -1),
+                MaxRamGb       = Settings.Number("MaxRamGb", MaxRamDefault),
                 ThinThreads    = Settings.Number("ThinThreads", 0),
                 SpareBlocks    = Settings.Number("SpareBlocks", 0),
                 CaptureWindow  = Settings.Get("CaptureWindow", "0,900,600"),
@@ -523,6 +526,7 @@ namespace Wave64
             Settings.Flag("GpuDetile", GpuDetile, true);
             Settings.Set("PipelineWaitMs", PipelineWaitMs == -1 ? null : PipelineWaitMs.ToString());
             Settings.Set("KeepRamGb", KeepRamGb == -1 ? null : KeepRamGb.ToString());
+            Settings.Set("MaxRamGb", MaxRamGb == MaxRamDefault ? null : MaxRamGb.ToString());
             Settings.Set("ThinThreads", ThinThreads == 0 ? null : ThinThreads.ToString());
             Settings.Set("SpareBlocks", SpareBlocks == 0 ? null : SpareBlocks.ToString());
             Settings.Set("CaptureWindow", CaptureWindow == "0,900,600" ? null : CaptureWindow);
@@ -552,6 +556,7 @@ namespace Wave64
             }
             if (PipelineWaitMs >= 0) a.Add("-PipelineWaitMs " + PipelineWaitMs);
             if (KeepRamGb >= 0)      a.Add("-KeepRamGb " + KeepRamGb);
+            if (MaxRamGb > 0)        a.Add("-MaxRamGb " + Math.Max(4, MaxRamGb));
             if (ThinThreads > 0)     a.Add("-ThinThreads " + ThinThreads);
             if (SpareBlocks > 0)     a.Add("-SpareBlocks " + SpareBlocks);
             if (!string.IsNullOrEmpty(CacheDir) && CacheDir != @"C:\scarlett-cache")
@@ -566,6 +571,7 @@ namespace Wave64
             var bits = new List<string>();
             bits.Add(SeriesX ? "Series X" : "Series S");
             bits.Add(PipelineWaitMs >= 0 ? PipelineWaitMs + " ms wait" : "auto wait");
+            bits.Add(MaxRamGb > 0 ? MaxRamGb + " GB RAM" : "no RAM limit");
             if (KeepRamGb == 0) bits.Add("no RAM hold");
             else if (KeepRamGb > 0) bits.Add(KeepRamGb + " GB held");
             if (ThinThreads > 0) bits.Add(ThinThreads + " rec. threads");
@@ -987,7 +993,9 @@ namespace Wave64
                    () => o.SpareBlocks, v => o.SpareBlocks = v, 0);
 
             Head("Memory");
-            Number("Hold in RAM (GB)", "Blank for half of installed RAM, 0 to turn it off. Stops Windows trimming the title's working set out to the page file; other programs are paged instead.",
+            Number("RAM limit (GB)", "Blank for 8, 0 for no limit. The most RAM the game may hold: without one it sat at 18 to 20 GB here. What does not fit goes to the page file, and wave64 X sends out first the textures the card already has a copy of. It does not lower what the game commits, so keep a large page file, on an SSD. If the game stutters, raise it.",
+                   () => o.MaxRamGb, v => o.MaxRamGb = v, 8);
+            Number("Hold in RAM (GB)", "Blank for half of installed RAM, 0 to turn it off; never more than half the limit above. Stops Windows trimming the title's working set out to the page file; other programs are paged instead.",
                    () => o.KeepRamGb, v => o.KeepRamGb = v, -1);
             Check("Page pool on sparse files", "Keeps the title's page pool off the Windows commit limit. Off puts it back on the page file, where it held 3,977 MB of commit for 0 MB resident here.",
                   () => o.FileBacked, v => o.FileBacked = v);
