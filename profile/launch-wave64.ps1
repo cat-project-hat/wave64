@@ -695,6 +695,23 @@ function Set-Switch([string]$bare, [string]$value) {
     return $true
 }
 
+# Does this runtime have that subcommand? The four engines share a crate set
+# but not a command line: larp answers `shaders` with "unrecognized subcommand
+# 'shaders'" and exit 2, which used to end the launch with a thrown error
+# instead of simply skipping a step larp cannot do. Ask clap, once per name,
+# the same way the `preread` probe below does.
+$script:HasCmd = @{}
+function Test-Subcommand([string]$name) {
+    if ($script:HasCmd.ContainsKey($name)) { return $script:HasCmd[$name] }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $vic $name --help *> $null; $ok = ($LASTEXITCODE -eq 0) }
+    catch { $ok = $false }
+    $ErrorActionPreference = $prev
+    $script:HasCmd[$name] = $ok
+    return $ok
+}
+
 # -- Locate your own copy ---------------------------------------------------
 $TitleExe = 'game_scarlett_master.exe'
 $Game = $GameDir
@@ -1475,6 +1492,12 @@ elseif ($Preload) {
     }
     Set-Content -Path $stamp -Value "$(Get-Date -Format s) $fingerprint"
 }
+elseif (-not $SkipShaders -and $stale -and -not (Test-Subcommand 'shaders')) {
+    # larp translates its shaders inside the run and offers `shader-info` to
+    # report on them; there is nothing to call ahead of time. Say so and go on
+    # rather than ending the launch over a step this runtime does not have.
+    Write-Host ("Shaders          translated by {0} itself (no 'shaders' command to run first)" -f $rt.Name) -ForegroundColor DarkYellow
+}
 elseif (-not $SkipShaders -and $stale) {
     if (Test-Path $stamp) {
         Write-Host "The cache-keying settings changed: translating again." -ForegroundColor Yellow
@@ -1484,9 +1507,9 @@ elseif (-not $SkipShaders -and $stale) {
     & $vic shaders $Game
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($code -ne 0) { throw "scarlett shaders failed (exit $code)" }
+    if ($code -ne 0) { throw ("{0} shaders failed (exit {1})" -f $rt.Name, $code) }
 
-    if (-not $SkipWarm -and $script:Prefix -ne 'VICTORY') {
+    if (-not $SkipWarm -and $script:Prefix -ne 'VICTORY' -and (Test-Subcommand 'warm')) {
         # Measured here on foxhound, which is why this is no longer a bare
         # `warm`. The record held 83,558 pipelines and the driver's cache had
         # none of them for the current key, so every one was being compiled

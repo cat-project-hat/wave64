@@ -6,6 +6,16 @@ measured on the single machine described in the README; figures marked
 
 ## Unreleased
 
+## 0.3.17 — 2026-12-24
+
+### Fixed
+
+- **The launch ended on larp with `unrecognized subcommand 'shaders'`.** larp has
+  no `shaders` command (it translates them in the run and reports with
+  `shader-info`), and the step threw instead of being skipped. The script now
+  asks the runtime whether it has the command before calling it, for `shaders`
+  and for `warm`, and says which step it is leaving out.
+
 ## 0.3.16 — 2026-12-23
 
 ### Fixed
