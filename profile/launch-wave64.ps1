@@ -369,7 +369,51 @@ param(
     # 24 GB of installed RAM, which catches a 16 GB machine. See the block that
     # sets it for what it changes and the figures behind each change.
     [switch]$LowRam,
-    [switch]$NoLowRam
+    [switch]$NoLowRam,
+
+    # -- Upscaling and frame generation -------------------------------------
+    # None of the five below has been run here: this machine is AMD and the
+    # repository holds no title profile carrying the upscaler route, which the
+    # engine requires before any of them does anything. They exist so that a
+    # player who has both can drive them from the profile instead of hand-
+    # setting the variables, and so the launcher can say which of the
+    # requirements is missing rather than starting and looking the same.
+    #
+    # The names are read out of the engine, not guessed: STREAMLINE_DIR,
+    # DLSS_MODE and DLSS_PRESET are the three its own `upscaler-check` names,
+    # and FRAMEGEN, FRAMEGEN_FRAMES, FSR_UPSCALE, FSR_FRAMEGEN and
+    # FIDELITYFX_DIR are in its settings table. The bare DLSS enable exists
+    # too and is deliberately left alone: which values it takes was not
+    # established, and the mode is what `play --dlss <mode>` passes.
+    #
+    # The scene is rendered at the mode's scale and upscaled to the output, so
+    # this changes what is drawn, not only how it looks.
+    [ValidateSet('', 'off', 'dlaa', 'quality', 'balanced', 'performance')]
+    [string]$Dlss = '',
+    # The DLSS preset letter, passed through as given.
+    [string]$DlssPreset = '',
+    # The folder holding NVIDIA Streamline's DLLs. Without it the engine says
+    # "no Streamline folder was given" and leaves DLSS and frame generation
+    # off. Nothing is downloaded here: supply your own.
+    [string]$StreamlineDir = '',
+    # The folder holding AMD's FidelityFX DLLs, for FSR upscaling and FSR
+    # frame generation (amd_fidelityfx_upscaler_dx12.dll and its loader).
+    [string]$FidelityFxDir = '',
+    # Frames shown for each one rendered: 2 to 6, the engine's own range. 0
+    # leaves frame generation off. On NVIDIA this is DLSS Frame Generation,
+    # which the engine runs through Streamline; on AMD it is FSR 3 frame
+    # generation, which needs an upscaler of its own (-FsrUpscale, or DLSS).
+    # Frame generation also wants card memory the texture queue would
+    # otherwise take, so the card budget below is lowered while it is on.
+    [ValidateRange(0, 6)][int]$FrameGen = 0,
+    # AMD's PC upscaler in place of the title's own. The engine takes this as
+    # an upscaler for frame generation as well, which is why FSR 3 frame
+    # generation is NOT NVIDIA-only the way this repository used to say.
+    [switch]$FsrUpscale,
+    # Run the engine's own `upscaler-check` and stop: what Streamline, DLSS and
+    # DLSS Frame Generation this PC has, without the title and without this
+    # profile's settings. The one thing here a GeForce owner can run today.
+    [switch]$CheckUpscaler
 )
 $ErrorActionPreference = 'Stop'
 
@@ -712,6 +756,28 @@ function Test-Subcommand([string]$name) {
     return $ok
 }
 
+# -- What this PC can upscale with, asked of the engine ---------------------
+# `upscaler-check` loads Streamline and reports what this GPU supports without
+# the title and without any of the settings below. It is the honest answer to
+# "does my GeForce do DLSS here": the engine's, not this profile's.
+if ($CheckUpscaler) {
+    if (-not (Test-Subcommand 'upscaler-check')) {
+        Write-Warning ("{0} has no 'upscaler-check' command." -f $rt.Name)
+        exit 1
+    }
+    # Through Set-Switch, so the names carry this runtime's prefix: the check
+    # runs before the translation pass at the end of the script.
+    if ($StreamlineDir) { [void](Set-Switch 'STREAMLINE_DIR' $StreamlineDir) }
+    if ($Dlss -and $Dlss -ne 'off') { [void](Set-Switch 'DLSS_MODE' $Dlss) }
+    if ($DlssPreset) { [void](Set-Switch 'DLSS_PRESET' $DlssPreset) }
+    # Start-Process, not `& $vic`: the engine logs to stderr and PowerShell 5.1
+    # wraps each stderr line of a native executable in a NativeCommandError, so
+    # the report would arrive buried in red. Checked on a run here.
+    Write-Host ("Asking {0} what this PC can upscale with..." -f $rt.Name) -ForegroundColor Cyan
+    $p = Start-Process -FilePath $vic -ArgumentList 'upscaler-check', '--device' -NoNewWindow -Wait -PassThru
+    exit $p.ExitCode
+}
+
 # -- Locate your own copy ---------------------------------------------------
 $TitleExe = 'game_scarlett_master.exe'
 $Game = $GameDir
@@ -942,7 +1008,16 @@ if ($cardMB -gt 0) {
     # pipelines, which is why the share is lower before a preload; afterwards
     # it builds few, and the memory is better spent not re-reading textures
     # from the disk the title lives on.
-    $share = if ($RayTracing) { 0.80 } elseif ($warmed -gt 10000) { 0.85 } else { 0.70 }
+    #
+    # Frame generation holds card memory of its own -- the engine has a
+    # FRAMEGEN_RESERVE_MB for exactly that, "the card's memory left free for
+    # frame generation" -- and takes it while the texture queue is already at
+    # its line. So the share goes back to the pre-preload 70 percent while it
+    # is on, instead of 85. Not measured: there is no NVIDIA card here, and on
+    # AMD it waits on the FidelityFX path. It is the conservative direction.
+    $share = if ($RayTracing) { 0.80 }
+             elseif ($FrameGen -gt 0) { 0.70 }
+             elseif ($warmed -gt 10000) { 0.85 } else { 0.70 }
     $vramBudgetMB = [Math]::Max(2048, [int]($cardMB * $share))
     if ($CardBudgetMb -gt 0) { $vramBudgetMB = [Math]::Max(2048, $CardBudgetMb) }
     Write-Host ("Card memory      {0,8} MB  ({1})" -f $cardMB, $vendor)
@@ -977,28 +1052,40 @@ if ($vramBudgetMB -gt 0) {
 # ---------------------------------------------------------------------------
 # On a card that is not AMD
 # ---------------------------------------------------------------------------
-# Nothing in this profile is gated on the vendor, and nothing in the engine
-# gates these switches on it either. The memory work is about Windows: the
-# commit limit, the page pool, host texture copies, the working set. The pool
-# sizes were measured by AnyXboxX on an i7-13700KF with an RTX 4070 SUPER. The
-# wave32 fallback turns itself on when the card reports 32 lanes.
+# The memory work is about Windows, not the card: the commit limit, the page
+# pool, host texture copies, the working set. None of it is gated on a vendor,
+# in this profile or in the engine, and the pool sizes were measured by
+# AnyXboxX on an i7-13700KF with an RTX 4070 SUPER. The wave32 fallback turns
+# itself on when the card reports 32 lanes, so a 64-lane program run as two
+# halves is handled by the engine and not by anything here.
 #
-# So this very likely runs. It has not been run here, on anything.
+# So this very likely runs on a GeForce. It has not been run here, on anything
+# but AMD, and no figure in this repository came off one.
 #
-# What an NVIDIA card has that this profile leaves unused: DLSS upscaling, and
-# FSR 3 frame generation, which needs DLSS on and therefore does not work on
-# Radeon at all. SCARLETT_OWN_UPSCALER=1 below picks the title's own upscaler,
-# which is the right choice without DLSS and probably the wrong one with it.
+# One thing is genuinely the card's: the upscaler. -Dlss, -FrameGen and
+# -FsrUpscale wire it up, and the block further down states which of the
+# engine's requirements are met before the title opens.
 if ($vendor -ne 'AMD' -and $vendor -ne 'unknown') {
     Write-Host ""
     Write-Warning ("This profile has only ever been run on AMD. Your card is {0}." -f $vendor)
-    Write-Warning "Nothing here is AMD-gated, so it should work, but no figure in this"
-    Write-Warning "repository was measured on your hardware."
+    Write-Warning "Nothing in the memory work is AMD-gated, so it should work, but no"
+    Write-Warning "figure in this repository was measured on your hardware."
     if ($vendor -eq 'NVIDIA') {
-        Write-Warning "Not used here: DLSS, and FSR 3 frame generation which needs it."
-        Write-Warning "See `scarlett play --dlss quality --framegen 2 --fg-type fsr`."
+        Write-Warning "DLSS and DLSS Frame Generation: -Dlss quality -FrameGen 2, with"
+        Write-Warning "-StreamlineDir pointing at your Streamline DLLs. Both are off"
+        Write-Warning "unless asked for, and neither has been run here."
+        Write-Warning "-CheckUpscaler asks the engine what this PC actually supports."
     }
     Write-Host ""
+}
+elseif ($vendor -eq 'AMD' -and ($FrameGen -gt 0 -or $FsrUpscale)) {
+    # Correcting this repository's own earlier claim. Until 0.3.17 the README
+    # and this script said FSR 3 frame generation needs DLSS and therefore
+    # does not run on Radeon. The engine says otherwise in as many words: it
+    # needs "DLSS upscaling (Quality, Balanced or Performance, not DLAA) or
+    # FSR upscaling, on either profile". FSR upscaling is AMD's own path, so
+    # the pair runs here. Still unmeasured.
+    Write-Host "FSR              AMD's own upscaler and frame generation, not DLSS-gated" -ForegroundColor Cyan
 }
 
 # -- Paths ------------------------------------------------------------------
@@ -1098,9 +1185,110 @@ if (-not $NoLook) {
 }
 
 # ===========================================================================
+# Upscaling and frame generation
+# ===========================================================================
+# Untested in every line of this block: there is no NVIDIA card here, and no
+# title profile carrying the upscaler route either, so none of it has been
+# seen to do anything. What it does is set the engine's own switches and say,
+# before the title opens, which of the engine's requirements are not met --
+# because when one is missing the engine goes on without a word and the
+# picture is simply unchanged.
+$wantsUpscaler = ($Dlss -and $Dlss -ne 'off') -or $FsrUpscale
+$wantsFrameGen = $FrameGen -gt 0
+if ($wantsUpscaler -or $wantsFrameGen) {
+    Write-Host ""
+    Write-Host "=== Upscaling (untested: no figure here was measured with any of it) ===" -ForegroundColor Green
+
+    # 1. The route. The engine's own sentence: "DLSS, FSR and frame generation
+    #    need a title profile with the upscaler route: none is loaded, the
+    #    title's own output and upscaling run." A profile that names shader
+    #    roles is not enough; the route lives in its output groups.
+    $tomls = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'foxhound\profiles\*\profile*.toml'),
+                                   (Join-Path (Split-Path $vic -Parent) 'profile*.toml'),
+                                   (Join-Path $Game 'profile*.toml'),
+                                   (Join-Path $Here 'title\profile*.toml') -ErrorAction SilentlyContinue)
+    $route = $null
+    foreach ($t in $tomls) {
+        if ((Get-Content -LiteralPath $t.FullName -Raw) -match '(?m)^\s*\[\[?output') { $route = $t; break }
+    }
+    if ($route) {
+        Write-Host ("Upscaler route   {0}" -f $route.FullName) -ForegroundColor Cyan
+    } else {
+        Write-Warning "No title profile with the upscaler route was found, so the engine will"
+        Write-Warning "run the title's own output and upscaling and ignore everything below."
+        Write-Warning "None is in this repository: profile\title\profile.toml names shader"
+        Write-Warning "roles only. This is the requirement that is most likely to be missing."
+    }
+
+    # 2. The line of submissions. DLSS Frame Generation refuses without it:
+    #    "needs the line of submissions (THIN=1 or ASYNC_SUBMIT=1)". The
+    #    stable preset below sets THIN=1, so this holds unless it is changed.
+    #    Said rather than assumed, because the refusal is one line in a log.
+
+    # 3. The DLLs. Nothing is downloaded by this profile; supply your own.
+    if ($Dlss -and $Dlss -ne 'off') {
+        if (-not $StreamlineDir) {
+            Write-Warning "-Dlss without -StreamlineDir: the engine looks for Streamline where the"
+            Write-Warning "launcher keeps it, and leaves DLSS off if it is not there."
+        } elseif (-not (Test-Path -LiteralPath $StreamlineDir)) {
+            throw "-StreamlineDir does not exist: $StreamlineDir"
+        } else {
+            [void](Set-Switch 'STREAMLINE_DIR' $StreamlineDir)
+        }
+        $env:SCARLETT_DLSS_MODE = $Dlss
+        if ($DlssPreset) { $env:SCARLETT_DLSS_PRESET = $DlssPreset }
+        Write-Host ("DLSS             {0} ({1})" -f $Dlss, (Switch-Label 'DLSS_MODE')) -ForegroundColor Cyan
+        if ($vendor -eq 'AMD') {
+            Write-Warning "DLSS asked for on an AMD card. The engine's own answer is to put AMD's"
+            Write-Warning "FSR in its place where it can; -FsrUpscale asks for that directly."
+        }
+        # The mode sets the scene's size, so the output size is the engine's
+        # to pick and SCARLETT_RENDER_1080P is left out of this path. The
+        # engine also refuses a 1440p output on a title executable that is
+        # not the unchanged retail one -- an FPS patch is enough to void it.
+    }
+    if ($FsrUpscale) {
+        $env:SCARLETT_FSR_UPSCALE = '1'
+        if ($FidelityFxDir) {
+            if (-not (Test-Path -LiteralPath $FidelityFxDir)) { throw "-FidelityFxDir does not exist: $FidelityFxDir" }
+            [void](Set-Switch 'FIDELITYFX_DIR' $FidelityFxDir)
+        }
+        Write-Host ("FSR upscaling    on ({0})" -f (Switch-Label 'FSR_UPSCALE')) -ForegroundColor Cyan
+    }
+
+    # 4. Frame generation. Two implementations, one switch: Streamline's on
+    #    NVIDIA, AMD's FidelityFX one on Radeon. The engine will not start
+    #    either without an upscaler of its own -- "DLSS upscaling (Quality,
+    #    Balanced or Performance, not DLAA) or FSR upscaling" -- so DLAA and
+    #    bare -FrameGen are both named here rather than left to a log line.
+    if ($wantsFrameGen) {
+        if (-not $wantsUpscaler) {
+            Write-Warning "-FrameGen without an upscaler: the engine needs DLSS at quality,"
+            Write-Warning "balanced or performance, or -FsrUpscale, and stays off without one."
+        } elseif ($Dlss -eq 'dlaa' -and -not $FsrUpscale) {
+            Write-Warning "-FrameGen with DLAA: the engine does not take DLAA as the upscaler"
+            Write-Warning "frame generation needs. Add -FsrUpscale or pick another DLSS mode."
+        }
+        if ($vendor -eq 'AMD' -or $FsrUpscale) { $env:SCARLETT_FSR_FRAMEGEN = '1' }
+        $env:SCARLETT_FRAMEGEN        = '1'
+        $env:SCARLETT_FRAMEGEN_FRAMES = "$FrameGen"
+        # Streamline only sees a present if the swap chain is its proxy.
+        if ($vendor -eq 'NVIDIA') { $env:SCARLETT_STREAMLINE_PRESENT = '1' }
+        Write-Host ("Frame generation {0} frames shown for each rendered ({1})" -f $FrameGen, (Switch-Label 'FRAMEGEN_FRAMES')) -ForegroundColor Cyan
+        Write-Host  "                 the card budget above is lowered to leave it room" -ForegroundColor DarkGray
+        Write-Warning "Generated frames are shown, not rendered: a frame-rate figure taken"
+        Write-Warning "with this on is not comparable with any figure in this repository."
+    }
+    Write-Host ""
+}
+
+# ===========================================================================
 # Stable preset
 # ===========================================================================
-$env:SCARLETT_OWN_UPSCALER        = '1'   # the title's own upscaler
+# The title's own upscaler, which is right when there is no other. With -Dlss
+# or -FsrUpscale there is one, and leaving this on would ask the engine for
+# both at once.
+$env:SCARLETT_OWN_UPSCALER        = $(if ($wantsUpscaler) { '0' } else { '1' })
 $env:SCARLETT_NO_WATCHDOG         = '1'   # avoids the crash on a first compile
 $env:SCARLETT_RELAY               = if ($Relay) { $Relay } else { '2' }
 $env:SCARLETT_TEXTURE_NO_WAIT     = '1'

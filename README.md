@@ -946,8 +946,13 @@ APU with half the L3 cache of a 5700X on a workload that queries write-watch
 over 100,000 memory regions per sample. ScarlettPort's own stated goal is 30 fps
 and its status table still marks that as not reached.
 
-AMD FSR 3 frame generation requires DLSS upscaling, so it does not run on Radeon
-cards. An untested FSR 4 mode exists in the F1 menu.
+Frame generation does not lift that: it shows frames it did not render. It also
+runs on Radeon, which this README said it did not until 0.3.17 — the engine asks
+for "DLSS upscaling (Quality, Balanced or Performance, not DLAA) **or** FSR
+upscaling", and FSR upscaling is AMD's own path. `-FsrUpscale -FrameGen 2` is
+how to ask for the pair; nothing here has been measured with either on, and a
+frame-rate figure taken with frame generation is not comparable with any figure
+in this repository. An untested FSR 4 mode exists in the F1 menu.
 
 ### 30 fps is out of reach here too, and the frame line shows why
 
@@ -1195,17 +1200,66 @@ an i7-13700KF with an **RTX 4070 SUPER**. The wave32 fallback turns itself on
 when a card reports 32 lanes, which is what the name here refers to: RDNA 2
 runs a 64-lane program in one pass where a 32-lane card needs two.
 
-So the launcher does not refuse a GeForce. It names the vendor it found, says
-this has only been run on AMD, and names what it is leaving unused rather than
-pretending to be complete:
+So the launcher does not refuse a GeForce. It names the vendor it found and
+says this has only been run on AMD.
 
-- **DLSS upscaling.** `SCARLETT_OWN_UPSCALER=1` picks the title's own
-  upscaler, which is right without DLSS and probably wrong with it.
-- **FSR 3 frame generation**, which needs DLSS on and therefore does not run
-  on Radeon at all. On NVIDIA it doubles the frames shown.
+### The one thing that really is the card's: the upscaler
 
-If you have one and try it, the figures that would be worth sending are the
-same three used throughout: median, 10th percentile, and frames over 100 ms.
+Until 0.3.17 the profile left DLSS alone and said so. It no longer does: the
+switches are wired, and `SCARLETT_OWN_UPSCALER` goes to 0 when another
+upscaler is asked for, since asking the engine for both at once is not a
+setting anyone wants.
+
+| Switch | What it does |
+| --- | --- |
+| `-Dlss off\|dlaa\|quality\|balanced\|performance` | DLSS upscaling. The mode sets the scene's size, so it changes what is drawn, not only how it looks. |
+| `-DlssPreset <letter>` | Passed through as given. |
+| `-StreamlineDir <folder>` | Where NVIDIA Streamline's DLLs are. Nothing is downloaded here. |
+| `-FrameGen 2..6` | Frames shown for each one rendered. DLSS Frame Generation on NVIDIA, FSR 3 frame generation on Radeon. |
+| `-FsrUpscale` | AMD's own upscaler in place of the title's. Also counts as the upscaler frame generation needs. |
+| `-FidelityFxDir <folder>` | Where AMD's FidelityFX DLLs are. |
+| `-CheckUpscaler` | Runs the engine's own `upscaler-check` and stops. |
+
+**None of it has been run here**, on any card. The switch names are read out of
+the engine rather than guessed — `STREAMLINE_DIR`, `DLSS_MODE` and
+`DLSS_PRESET` are the three its own `upscaler-check` names, and `FRAMEGEN`,
+`FRAMEGEN_FRAMES`, `FSR_UPSCALE`, `FSR_FRAMEGEN` and `FIDELITYFX_DIR` are in
+its settings table — but a name that exists is not a measurement. The bare
+DLSS enable is deliberately left alone: which values it takes was not
+established, and the mode is what `play --dlss <mode>` passes.
+
+### What will most likely stop it, and why the launcher says so first
+
+The engine refuses quietly. Each of its three requirements is therefore named
+before the title opens, rather than left as one line in a log:
+
+1. **A title profile carrying the upscaler route.** In the engine's own words:
+   "DLSS, FSR and frame generation need a title profile with the upscaler
+   route: none is loaded, the title's own output and upscaling run." **None is
+   in this repository**, and a profile that only names shader roles is not one
+   — the route lives in its output groups. This is the requirement most likely
+   to be missing, and without it every switch above is set and does nothing.
+2. **The vendor's DLLs**, at `-StreamlineDir` or `-FidelityFxDir`.
+3. **The line of submissions.** DLSS Frame Generation needs `THIN=1` or
+   `ASYNC_SUBMIT=1`; this profile sets `SCARLETT_THIN=1` already, so it holds
+   unless you change it.
+
+Two more edges the engine states and the launcher repeats: frame generation
+will not start behind DLAA, which it does not count as an upscaler, and a
+1440p output needs the unchanged retail executable — an FPS patch is enough to
+void it.
+
+Frame generation also takes card memory while the texture queue is already at
+its line, so the card budget drops back to 70 percent of the card while it is
+on instead of 85. That is a reasoned direction, not a measured figure.
+
+### If you try it
+
+The figures worth sending are the same three used throughout: median, 10th
+percentile, and frames over 100 ms. With frame generation on, a frame rate is
+not comparable with anything here — it counts frames that were shown, not
+rendered — so send it with the generated frames named separately, or with
+frame generation off.
 
 ## Hardware
 
@@ -1347,9 +1401,14 @@ from a good first run, and this README would rather say so.
 
 ### 3. Nothing else
 
-No Vulkan runtime, no DXVK, no .NET, no Python, no Visual C++ redistributable,
-no DLSS or FidelityFX files. Frame generation needs AMD's FidelityFX DLLs, but
-it requires DLSS upscaling, so it does not run on Radeon at all — skip it.
+No Vulkan runtime, no DXVK, no .NET, no Python, no Visual C++ redistributable.
+
+DLSS and FidelityFX files are the one exception, and only if you ask for
+upscaling or frame generation: `-Dlss` needs NVIDIA Streamline's DLLs
+(`-StreamlineDir`) and `-FsrUpscale` needs AMD's FidelityFX ones
+(`-FidelityFxDir`). Nothing here downloads either. Both paths are off unless
+asked for, and neither has been run on this machine — see
+[Does this work on NVIDIA?](#does-this-work-on-nvidia).
 
 ---
 

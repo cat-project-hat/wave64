@@ -6,6 +6,42 @@ measured on the single machine described in the README; figures marked
 
 ## Unreleased
 
+## 0.3.18 — 2026-12-24
+
+### Added
+
+- **An upscaler path, for NVIDIA and for AMD.** `-Dlss`, `-DlssPreset`,
+  `-StreamlineDir`, `-FrameGen`, `-FsrUpscale`, `-FidelityFxDir`. DLSS and DLSS
+  Frame Generation on a GeForce, FSR upscaling and FSR 3 frame generation on a
+  Radeon. `SCARLETT_OWN_UPSCALER` goes to 0 when another upscaler is asked for.
+  **Untested, all of it**: this machine is AMD and no title profile here carries
+  the upscaler route, so none of it has been seen to do anything. The switch
+  names are read out of the engine, not guessed; the bare DLSS enable is left
+  alone because which values it takes was not established.
+- **The launcher names the requirement that is missing.** The engine refuses
+  upscaling without a word, so the three things it asks for are checked and
+  reported before the title opens: a title profile carrying the upscaler route
+  (none is in this repository, and a profile naming shader roles is not one),
+  the vendor's DLLs, and the line of submissions. Frame generation behind DLAA
+  and `-FrameGen` with no upscaler are named too.
+- **`-CheckUpscaler`** runs the engine's own `upscaler-check` and stops: what
+  Streamline, DLSS and DLSS Frame Generation this PC has, without the title and
+  without this profile. The one thing in the list a GeForce owner can run today.
+
+### Changed
+
+- **The card budget drops to 70 percent with frame generation on**, instead of
+  85 once the library is warm. Frame generation holds card memory of its own
+  while the texture queue is already at its line. Reasoned, not measured.
+
+### Fixed
+
+- **FSR 3 frame generation does run on Radeon.** This repository said it needed
+  DLSS and therefore did not, in the README twice and in the launcher's own
+  warning. The engine asks for "DLSS upscaling (Quality, Balanced or
+  Performance, not DLAA) **or** FSR upscaling", and FSR upscaling is AMD's own
+  path. The claim is withdrawn, not replaced by a measurement.
+
 ## 0.3.17 — 2026-12-24
 
 ### Fixed
